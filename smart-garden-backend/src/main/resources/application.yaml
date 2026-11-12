@@ -1,0 +1,17 @@
+spring:
+  application:
+    name: smart-garden-backend
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+thingspeak:
+  channel-id: ${THINGSPEAK_CHANNEL_ID}
+  feeds-url: ${THINGSPEAK_FEEDS_URL:https://api.thingspeak.com/channels/{channelId}/feeds.json}
+  read-api-key: ${THINGSPEAK_READ_API_KEY:}
+  results: ${THINGSPEAK_RESULTS:100}
