@@ -10,8 +10,12 @@ spring:
         jdbc:
           time_zone: UTC
 
+server:
+  port: 8081
+
 thingspeak:
   channel-id: ${THINGSPEAK_CHANNEL_ID}
   feeds-url: ${THINGSPEAK_FEEDS_URL:https://api.thingspeak.com/channels/{channelId}/feeds.json}
   read-api-key: ${THINGSPEAK_READ_API_KEY:}
-  results: ${THINGSPEAK_RESULTS:100}
+  results: ${THINGSPEAK_RESULTS:8000}
+  poll-interval-ms: ${THINGSPEAK_POLL_INTERVAL_MS:30000}

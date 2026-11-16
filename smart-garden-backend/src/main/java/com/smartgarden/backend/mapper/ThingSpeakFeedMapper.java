@@ -22,10 +22,18 @@ public class ThingSpeakFeedMapper {
 	}
 
 	private Double parseDouble(String value) {
-		return value == null || value.isBlank() ? null : Double.valueOf(value);
+		if (value == null || value.isBlank()) {
+			return null;
+		}
+		try {
+			return Double.valueOf(value.trim());
+		} catch (NumberFormatException e) {
+			return null;
+		}
 	}
 
 	private Short parseShort(String value) {
-		return value == null || value.isBlank() ? null : Short.valueOf(value);
+		Double number = parseDouble(value);
+		return number == null ? null : (short) Math.round(number);
 	}
 }
