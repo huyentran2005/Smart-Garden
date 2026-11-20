@@ -10,6 +10,7 @@ struct SensorData{
     float soil;
     float light;
     bool pump;
+    bool water;
 };
 
 void wifi_init();

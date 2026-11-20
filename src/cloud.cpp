@@ -114,7 +114,8 @@ bool mqtt_send(const SensorData& data){
         "&field2="+ String(data.air, 2) +
         "&field3="+ String(data.soil, 2) +
         "&field4="+ String(data.light, 2)+
-        "&field5="+ String(data.pump ? 1 : 0);
+        "&field5="+ String(data.pump ? 1 : 0)+
+        "&field6="+ String(data.water ? 1 : 0);
     
     bool success = mqtt.publish(
         mqttTopic.c_str(),
@@ -143,7 +144,8 @@ bool cloud_save_offline(const SensorData& data){
         String(data.air, 2)+ ","+
         String(data.soil, 2)+ ","+
         String(data.light, 2)+ ","+
-        String(data.pump ? 1 : 0);
+        String(data.pump ? 1 : 0)+ ","+
+        String(data.water ? 1 : 0);
 
     bool success = file.println(line) > 0;
     file.close();
@@ -170,18 +172,23 @@ void cloud_clear_offline(){
 
 static bool parseData(String line, SensorData& data){
     int pump = 0;
+    int water = 0;
     int count = sscanf(
         line.c_str(),
-        "%f,%f,%f,%f,%d",
+        "%f,%f,%f,%f,%d,%d",
         &data.temp,
         &data.air,
         &data.soil,
         &data.light,
-        &pump
+        &pump,
+        &water
     );
 
-    if(count != 5) return false;
+    // Keep queued rows written by older firmware readable. Their water
+    // state was not recorded, so report 0 (unknown/empty) conservatively.
+    if(count != 5 && count != 6) return false;
     data.pump = pump != 0;
+    data.water = count == 6 && water != 0;
     return true;
 }
 

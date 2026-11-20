@@ -122,11 +122,12 @@ void loop() {
         const float light = lightReady ? bh1750_read() : -1.0f;
 
         const bool pumpRunning = isPumpRunning();
+        const bool waterAvailable = isWaterAvailable();
 
         Serial.printf(
             "Status - Soil: %.1f%%, water: %s, pump: %s.\n",
             soilMoisture,
-            isWaterAvailable() ? "available" : "empty",
+            waterAvailable ? "available" : "empty",
             pumpRunning ? "on" : "off"
         );
 
@@ -149,7 +150,8 @@ void loop() {
             airHumidity,
             soilMoisture,
             light,
-            pumpRunning
+            pumpRunning,
+            waterAvailable
         };
 
         if (cloud_has_pending() || !mqtt_send(data)) {
