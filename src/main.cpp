@@ -6,7 +6,14 @@
 #include "config.h"
 #include "water_pump.h"
 #include "cloud.h"
+#include "pump_api.h"
 #include <Wire.h>
+
+enum class PumpControlMode {
+    Automatic,
+    ManualOn,
+    ManualOff
+};
 
 static unsigned long lastSample = 0;
 static unsigned long lastPumpControl = 0;
@@ -17,6 +24,15 @@ static bool displayReady = false;
 static bool pumpHasStopped = false;
 static bool waterBlockedReported = false;
 static bool cooldownReported = false;
+static PumpControlMode pumpControlMode = PumpControlMode::Automatic;
+
+static const char* getPumpControlMode(){
+    switch(pumpControlMode){
+        case PumpControlMode::ManualOn: return "manual_on";
+        case PumpControlMode::ManualOff: return "manual_off";
+        default: return "automatic";
+    }
+}
 
 static void stopPump(){
     if(!isPumpRunning()) return;
@@ -26,16 +42,60 @@ static void stopPump(){
     pumpHasStopped = true;
 }
 
+static PumpApiResult handlePumpApiCommand(PumpApiCommand command){
+    if(command == PumpApiCommand::TurnOff){
+        pumpControlMode = PumpControlMode::ManualOff;
+        stopPump();
+        Serial.println("Manual pump command: off.");
+        return {true, "pump turned off"};
+    }
+
+    if(command == PumpApiCommand::Automatic){
+        pumpControlMode = PumpControlMode::Automatic;
+        Serial.println("Manual pump override cleared; automatic mode enabled.");
+        return {true, "automatic mode enabled"};
+    }
+
+    if(!isWaterAvailable()){
+        return {false, "water tank is empty"};
+    }
+
+    const bool cooldownFinished =
+        !pumpHasStopped || millis() - lastPumpStopAt >= PUMP_COOLDOWN_TIME;
+    if(!cooldownFinished){
+        return {false, "pump is cooling down"};
+    }
+
+    pumpControlMode = PumpControlMode::ManualOn;
+    if(!isPumpRunning()){
+        turnOnPump();
+        if(!isPumpRunning()){
+            pumpControlMode = PumpControlMode::ManualOff;
+            return {false, "pump could not be started"};
+        }
+        pumpStartedAt = millis();
+    }
+
+    Serial.println("Manual pump command: on.");
+    return {true, "pump turned on"};
+}
+
 static void updatePumpSafety(){
     if(isPumpRunning() && !isWaterAvailable()){
         Serial.println("Pump stopped: water tank is empty.");
         stopPump();
+        if(pumpControlMode == PumpControlMode::ManualOn){
+            pumpControlMode = PumpControlMode::ManualOff;
+        }
         return;
     }
 
     if(isPumpRunning() && millis() - pumpStartedAt >= PUMP_MAX_RUN_TIME){
         Serial.println("Pump stopped: maximum run time reached.");
         stopPump();
+        if(pumpControlMode == PumpControlMode::ManualOn){
+            pumpControlMode = PumpControlMode::ManualOff;
+        }
     }
 }
 
@@ -101,13 +161,16 @@ void setup() {
 
     wifi_init();
     cloud_init();
+    pump_api_init(handlePumpApiCommand, getPumpControlMode);
 }
 
 void loop() {
     updatePumpSafety();
     cloud_update();
+    pump_api_update();
 
-    if(millis() - lastPumpControl >= PUMP_CONTROL_INTERVAL){
+    if(pumpControlMode == PumpControlMode::Automatic &&
+       millis() - lastPumpControl >= PUMP_CONTROL_INTERVAL){
         lastPumpControl = millis();
         updateAutomaticWatering(soil_read_percent());
     }

@@ -12,4 +12,7 @@
 #define MQTT_PASSWORD "mat-khau-mqtt"
 #define CHANNEL_ID "ma-kenh-thingspeak"
 
+// Tùy chọn: khóa bảo vệ API điều khiển bơm. Để trống sẽ tắt xác thực.
+#define PUMP_API_KEY "thay-bang-mot-khoa-bi-mat-dai"
+
 #endif
