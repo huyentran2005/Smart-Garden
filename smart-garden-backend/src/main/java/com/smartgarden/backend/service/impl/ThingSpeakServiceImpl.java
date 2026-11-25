@@ -63,7 +63,6 @@ public class ThingSpeakServiceImpl implements ThingSpeakService {
 
     @Override
     public List<SensorReading> fetchAndPersistLatestReadings() {
-        // DB trống: since = null, tự backfill toàn bộ (tối đa 'results' entry mới nhất)
         Instant since = sensorReadingRepository.findTopByOrderByRecordedAtDesc()
                 .map(SensorReading::getRecordedAt)
                 .orElse(null);

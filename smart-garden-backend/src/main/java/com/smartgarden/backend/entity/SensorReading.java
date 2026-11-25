@@ -33,11 +33,14 @@ public class SensorReading {
 	@Column(name = "pump_status")
 	private Short pumpStatus;
 
+	@Column(name = "water_status")
+	private Short waterStatus;
+
 	protected SensorReading() {
 	}
 
 	public SensorReading(Long entryId, Instant recordedAt, Double temperature,
-			Double airHumidity, Double soil, Double light, Short pumpStatus) {
+			Double airHumidity, Double soil, Double light, Short pumpStatus, Short waterStatus) {
 		this.entryId = entryId;
 		this.recordedAt = recordedAt;
 		this.temperature = temperature;
@@ -45,6 +48,7 @@ public class SensorReading {
 		this.soil = soil;
 		this.light = light;
 		this.pumpStatus = pumpStatus;
+		this.waterStatus = waterStatus;
 	}
 
 	public Long getEntryId() { return entryId; }
@@ -54,4 +58,5 @@ public class SensorReading {
 	public Double getSoil() { return soil; }
 	public Double getLight() { return light; }
 	public Short getPumpStatus() { return pumpStatus; }
+	public Short getWaterStatus() { return waterStatus; }
 }

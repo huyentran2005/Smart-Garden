@@ -18,7 +18,7 @@ public class ThingSpeakFeedMapper {
 				feed.entryId(), Instant.parse(feed.createdAt()),
 				parseDouble(feed.field1()), parseDouble(feed.field2()),
 				parseDouble(feed.field3()), parseDouble(feed.field4()),
-				parseShort(feed.field5()));
+				parseShort(feed.field5()), parseShort(feed.field6()));
 	}
 
 	private Double parseDouble(String value) {
