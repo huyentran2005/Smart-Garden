@@ -1,0 +1,96 @@
+:root {
+  --ink: #12372a; --muted: #4d6b60; --line: #d5ece2; --surface: #ffffff;
+  --leaf: #0b7a4b; --leaf-soft: #dcf7e8; --water: #0a8fe8; --water-soft: #e0f3ff;
+  --sun: #ffc531; --coral: #ff7a59; --soil: #7a4a2a;
+  --good: #086b3f; --warning-bg: #fff2bf; --warning-ink: #6a4a00; --critical: #b3261e; --critical-bg: #ffe1dc;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; color: var(--ink); font: 400 16px/1.5 "Be Vietnam Pro", system-ui, sans-serif;
+  background: #f6fdf4 linear-gradient(180deg, #d4f1ff 0, #e9fbef 360px, #f6fdf4 100%) no-repeat; }
+.wrap { width: min(1080px, 100% - 32px); margin-inline: auto; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2.25rem, 6vw, 3.25rem); line-height: 1.15; color: var(--leaf); }
+h2 { font-size: 1.125rem; }
+header { padding-block: 24px 20px; }
+header .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+#connection { display: flex; align-items: center; gap: 8px; font-size: .9375rem; background: var(--surface); padding: 6px 16px; border-radius: 99px; }
+#connection::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #17b26a; }
+.stale #connection::before { background: transparent; border: 2px solid var(--muted); }
+main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding-bottom: 40px; }
+#alerts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+#alerts:empty { display: none; }
+#alerts li { padding: 12px 16px; border-radius: 12px; font-weight: 500; }
+#alerts li::before { content: "⚠ "; }
+#alerts [data-level="warning"] { background: var(--warning-bg); color: var(--warning-ink); }
+#alerts [data-level="critical"] { background: var(--critical-bg); color: var(--critical); }
+
+/* Ba cột bằng nhau, các chỉ số bên dưới thẳng hàng với ba thẻ. */
+.cards, .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.card { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; padding: 22px;
+  background: var(--surface); border-radius: 24px; border-top: 8px solid var(--leaf); box-shadow: 0 10px 28px #14705014; }
+.tank { border-top-color: var(--water); }
+.pump { border-top-color: var(--sun); }
+.visual { height: 210px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+
+.gauge { position: relative; width: 130px; height: 200px; }
+.fill { position: absolute; inset: auto 0 0; height: var(--level, 0%); max-height: 100%; transition: height .8s ease; }
+.gauge[data-state="unknown"] .fill { display: none; }
+.soil { border-top-color: var(--soil); }
+.soil-gauge { border-radius: 16px 16px 60px 60px; background: var(--soil); }
+.soil-gauge .fill { height: 100%; border-radius: inherit; transition: none;
+  background: linear-gradient(to top, var(--water) var(--level, 0%), #b7e4ff 0 calc(var(--level, 0%) + 4px), transparent 0); }
+.mark { position: absolute; left: 0; right: 0; border-top: 2px dashed #fff; }
+.mark span { position: absolute; left: 100%; top: -.8em; padding-left: 8px; font-size: .75rem; color: var(--muted); }
+.mark-off { bottom: 45%; }
+.mark-on { bottom: 30%; }
+.tank-gauge { margin-top: 8px; height: 192px; border: 4px solid #8fd0f7; border-radius: 22px; background: var(--water-soft); }
+.tank-gauge::before { content: ""; position: absolute; left: 35px; top: -12px; width: 52px; height: 10px; border-radius: 6px 6px 0 0; background: #8fd0f7; }
+.tank-gauge .fill { background: linear-gradient(#55c2ff, #0a86dc); border-radius: 0 0 17px 17px; }
+.tank-gauge .fill { height: 100%; border-radius: 17px; }
+.tank-gauge[data-state="empty"] .fill { display: none; }
+.tank-gauge[data-state="empty"] { border-color: var(--coral); background: var(--critical-bg); }
+
+.big { font-size: 3.5rem; font-weight: 700; line-height: 1.1; }
+.big small { font-size: 1.5rem; margin-left: 2px; color: var(--muted); }
+.badge { font-weight: 700; padding: 4px 16px; border-radius: 99px; background: var(--leaf-soft); color: var(--good); }
+.badge[data-level="critical"] { background: var(--critical-bg); color: var(--critical); }
+.badge[data-level="warning"] { background: var(--warning-bg); color: var(--warning-ink); }
+.badge[data-level="unknown"] { background: #edf2f0; color: var(--muted); }
+.tank-state { font-size: 2.5rem; font-weight: 700; line-height: 1.2; margin-block: 8px; color: var(--good); }
+.tank-state[data-level="empty"] { color: var(--critical); }
+.tank-state[data-level="unknown"] { color: var(--muted); }
+.hint { color: var(--muted); font-size: .875rem; margin-top: auto; }
+
+.pump-icon { display: grid; place-items: center; width: 112px; height: 112px; border-radius: 50%; background: #edf2f0; }
+.pump-icon svg { width: 58px; height: 58px; fill: #8aa89c; }
+.pump[data-running="true"] .pump-icon { background: var(--water-soft); box-shadow: 0 0 0 8px #0a8fe822; }
+.pump[data-running="true"] .pump-icon svg { fill: var(--water); }
+.pump-state { font-size: 1.75rem; font-weight: 700; }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; }
+button { font: inherit; font-weight: 700; min-height: 48px; padding: 8px 12px; border-radius: 14px; border: 2px solid var(--leaf); background: var(--surface); color: var(--leaf); cursor: pointer; }
+button.primary { background: var(--leaf); color: #fff; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.wide { grid-column: 1 / -1; }
+:focus-visible { outline: 3px solid var(--water); outline-offset: 2px; }
+.result, .problem { font-size: .9375rem; }
+.result:empty, .problem:empty { display: none; }
+.result[data-level="good"] { color: var(--good); }
+.result[data-level="critical"], .problem { color: var(--critical); }
+
+.metrics { margin: 0; }
+.metrics div { padding: 18px 22px; border-radius: 20px; text-align: center; }
+.temp { background: #c63f21; color: #fff; }
+.humid { background: #08776b; color: #fff; }
+.sun { background: #f5ad00; color: #2b1d00; }
+.metrics dt { font-size: .9375rem; font-weight: 500; }
+.metrics dd { margin: 0; font-size: 2.5rem; font-weight: 700; }
+.metrics small { font-size: 1.125rem; font-weight: 500; margin-left: 4px; }
+.stale .soil .big, .stale .soil-gauge, .stale .metrics dd { opacity: .5; }
+
+@media (max-width: 860px) {
+  .cards, .metrics { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cards, .metrics { width: 100%; max-width: 460px; justify-self: center; }
+}
+@media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
