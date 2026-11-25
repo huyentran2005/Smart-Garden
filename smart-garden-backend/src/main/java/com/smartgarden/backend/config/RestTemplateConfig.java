@@ -2,13 +2,46 @@ package com.smartgarden.backend.config;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.DefaultResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
+
+import java.time.Duration;
 
 @Configuration
 public class RestTemplateConfig {
 
 	@Bean
+	@Primary
 	public RestTemplate restTemplate() {
-		return new RestTemplate();
+		return new RestTemplate(factory(Duration.ofSeconds(5), Duration.ofSeconds(20)));
+	}
+
+	@Bean("esp32RestTemplate")
+	public RestTemplate esp32RestTemplate(Esp32Properties properties) {
+		RestTemplate restTemplate = new RestTemplate(
+				factory(properties.connectTimeout(), properties.readTimeout()));
+		restTemplate.setErrorHandler(new DefaultResponseErrorHandler() {
+			@Override
+			public boolean hasError(ClientHttpResponse response) {
+				return false;
+			}
+		});
+		return restTemplate;
+	}
+
+	@Bean("weatherRestTemplate")
+	public RestTemplate weatherRestTemplate(WeatherProperties properties) {
+		return new RestTemplate(factory(properties.connectTimeout(), properties.readTimeout()));
+	}
+
+	private static ClientHttpRequestFactory factory(Duration connectTimeout, Duration readTimeout) {
+		SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+		factory.setConnectTimeout(connectTimeout);
+		factory.setReadTimeout(readTimeout);
+		return factory;
 	}
 }

@@ -30,6 +30,7 @@ public class SensorReadingServiceImpl implements SensorReadingService {
 				reading.getAirHumidity(),
 				reading.getSoil(),
 				reading.getLight(),
-				reading.getPumpStatus());
+				reading.getPumpStatus(),
+				reading.getWaterStatus());
 	}
 }

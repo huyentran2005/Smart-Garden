@@ -11,5 +11,6 @@ public record ThingSpeakFeedDto(
 		String field2,
 		String field3,
 		String field4,
-		String field5) {
+		String field5,
+		String field6) {
 }

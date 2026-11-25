@@ -8,5 +8,6 @@ public record LatestSensorReadingResponse(
 		Double airHumidity,
 		Double soil,
 		Double light,
-		Short pumpStatus) {
+		Short pumpStatus,
+		Short waterStatus) {
 }
