@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Garden</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body class="stale">
+  <header>
+    <div class="wrap">
+      <h1 lang="en">Smart Garden</h1>
+      <p id="connection" role="status">Đang kết nối</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <ul id="alerts" aria-live="polite"></ul>
+
+    <div class="cards">
+      <section class="card soil" aria-labelledby="soil-title">
+        <h2 id="soil-title">Độ ẩm đất</h2>
+        <div class="visual">
+          <div id="soil-gauge" class="gauge soil-gauge" data-state="unknown" aria-hidden="true">
+            <div class="fill"></div>
+            <span class="mark mark-off"><span>45%</span></span>
+            <span class="mark mark-on"><span>30%</span></span>
+          </div>
+        </div>
+        <p class="big"><span id="soil-value">–</span><small>%</small></p>
+        <p id="soil-state" class="badge">Chưa có số đo</p>
+        <p class="hint">Tưới tự động bật bơm khi dưới 30% và dừng khi đạt 45%.</p>
+      </section>
+
+      <section class="card tank" aria-labelledby="tank-title">
+        <h2 id="tank-title">Bình nước</h2>
+        <div class="visual">
+          <div id="tank-gauge" class="gauge tank-gauge" data-state="unknown" aria-hidden="true">
+            <div class="fill"></div>
+          </div>
+        </div>
+        <p id="water" class="tank-state">Không rõ</p>
+        <p id="water-note" class="hint">Đang chờ dữ liệu từ ESP32.</p>
+      </section>
+
+      <section id="pump" class="card pump" aria-labelledby="pump-title">
+        <h2 id="pump-title">Máy bơm</h2>
+        <div class="visual">
+          <div class="pump-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 2.5C8 8 5.5 11.700 5.500 15a6.500 6.500 0 0 0 13 0c0-3.300-2.500-7-6.500-12.500Z"/></svg>
+          </div>
+          <p id="pump-state" class="pump-state">Đang kết nối</p>
+          <p id="pump-mode"></p>
+        </div>
+        <div class="buttons">
+          <button id="btn-on" type="button" class="primary" disabled>Bật bơm</button>
+          <button id="btn-off" type="button">Tắt bơm</button>
+          <button id="btn-auto" type="button" class="wide" disabled>Bật tưới tự động</button>
+        </div>
+        <p id="pump-result" class="result" role="status"></p>
+        <p id="pump-problem" class="problem"></p>
+        <p class="hint">Bơm tối đa 30 giây, nghỉ 60 giây. Điều khiển thủ công sẽ tạm dừng tưới tự động.</p>
+      </section>
+    </div>
+
+    <dl class="metrics">
+      <div class="temp"><dt>Nhiệt độ không khí</dt><dd><span id="temperature">–</span><small>°C</small></dd></div>
+      <div class="humid"><dt>Độ ẩm không khí</dt><dd><span id="air-humidity">–</span><small>%</small></dd></div>
+      <div class="sun"><dt>Ánh sáng</dt><dd><span id="light">–</span><small>lux</small></dd></div>
+    </dl>
+  </main>
+</body>
+</html>
