@@ -32,6 +32,11 @@ public class NotificationServiceImpl implements NotificationService {
 	}
 
 	@Override
+	public void notifySoilMoistureLow() {
+		create(NotificationType.SOIL_MOISTURE_LOW, "Độ ẩm đất đang thấp. Bạn nên tưới cây.");
+	}
+
+	@Override
 	public void notifyDeviceError(String message) {
 		create(NotificationType.DEVICE_ERROR, message);
 	}
