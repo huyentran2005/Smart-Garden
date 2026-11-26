@@ -1,6 +1,12 @@
 spring:
   application:
     name: smart-garden-backend
+  config:
+    import: "optional:file:./.env[extension=.properties][encoding=UTF-8]"
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -27,8 +33,11 @@ thingspeak:
   results: ${THINGSPEAK_RESULTS:8000}
   poll-interval-ms: ${THINGSPEAK_POLL_INTERVAL_MS:30000}
 
+notifications:
+  soil-moisture-low-percent: ${SOIL_MOISTURE_LOW_PERCENT:30}
+
 esp32:
-  base-url: ${ESP32_BASE_URL:http://<esp32-ip>/api/pump/on}
+  base-url: ${ESP32_BASE_URL:http://<esp32-api-key>}
   api-key: ${ESP32_API_KEY:}
   connect-timeout: ${ESP32_CONNECT_TIMEOUT:3s}
   read-timeout: ${ESP32_READ_TIMEOUT:5s}

@@ -8,6 +8,8 @@ public interface NotificationService {
 
 	void notifyWaterEmpty();
 
+	void notifySoilMoistureLow();
+
 	void notifyDeviceError(String message);
 
 	List<NotificationResponse> list(boolean unreadOnly);
