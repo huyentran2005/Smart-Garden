@@ -5,7 +5,11 @@
 | `GET` | `/api/pump` | Đọc trạng thái bơm từ ESP32 |
 | `POST` | `/api/pump/on` | Bật bơm ở chế độ thủ công |
 | `POST` | `/api/pump/off` | Tắt bơm và giữ chế độ thủ công |
-| `POST` | `/api/pump/auto` | Trả ESP32 về chế độ tự động |
+| `POST` | `/api/pump/auto` | Trả ESP32 về chế độ tự động, mở khóa nếu đang `automatic_locked` |
+
+Trường `mode` trong response có các giá trị: `automatic`, `automatic_locked`,
+`manual_on`, `manual_off`. Giá trị `automatic_locked` nghĩa là tưới tự động bị khóa
+vì độ ẩm đất không tăng sau khi tưới (luật R4 trong [irrigation-rules.md](irrigation-rules.md)).
 
 
 
