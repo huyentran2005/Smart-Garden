@@ -180,6 +180,8 @@ Dự báo phục vụ hiển thị trên dashboard. Hiển thị trường `attr
 
 Mỗi thông báo có `id`, `type`, `message`, `createdAt` và `read`. Loại `WATER_EMPTY` yêu cầu bổ sung nước. Loại `DEVICE_ERROR` báo lỗi khi backend không tắt được bơm hoặc không khôi phục được chế độ tự động. Backend gộp các thông báo cùng loại khi đã có một thông báo chưa đọc.
 
+`SOIL_MOISTURE_LOW` đề nghị tưới khi mẫu mới nhất trong lần đồng bộ ThingSpeak có độ ẩm đất dưới `SOIL_MOISTURE_LOW_PERCENT` (mặc định 30%). Thông báo áp dụng độc lập với lịch tưới và trạng thái bơm. Sau khi đã đọc, một mẫu mới dưới ngưỡng có thể tạo thông báo tiếp theo.
+
 ## 6. Chỉ số cảm biến mới nhất — `GET /api/sensor-readings/latest`
 
 Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, trả `404` với body rỗng.
@@ -200,7 +202,7 @@ Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, tr�
 
 ## Triển khai
 
-1. Chuẩn bị Java 21 và Docker Compose. Dùng [`.env.example`](../.env.example) làm mẫu rồi xuất các biến vào môi trường của terminal. Với Bash, khai báo bằng `export` trong `env.sh`, đặt giá trị chứa khoảng trắng trong dấu nháy, rồi chạy `source ./env.sh` từ thư mục gốc. Xuất cả nhóm `SPRING_DATASOURCE_*` để backend kết nối PostgreSQL. Điền `THINGSPEAK_CHANNEL_ID` và thêm `THINGSPEAK_READ_API_KEY` nếu channel riêng tư.
+1. Chuẩn bị Java 21 và Docker Compose. Sao chép [`.env.example`](../.env.example) thành `.env` ở thư mục gốc của repo, cùng cấp với `docker-compose.yml`. Lưu file dưới dạng UTF-8 và giữ cú pháp `KEY=value` như mẫu để Compose và Spring Boot dùng chung. Điền `THINGSPEAK_CHANNEL_ID` và thêm `THINGSPEAK_READ_API_KEY` nếu channel riêng tư. Nếu đổi thông tin PostgreSQL, cập nhật đồng thời `DB_*` và `SPRING_DATASOURCE_*` cho khớp. Biến đã xuất trong terminal được ưu tiên hơn giá trị trong file.
 2. Đặt `ESP32_BASE_URL` thành địa chỉ thật của ESP32 mà backend có thể truy cập. `http://192.168.1.100` là giá trị mẫu. Nếu firmware đặt `PUMP_API_KEY`, đặt `ESP32_API_KEY` cùng giá trị để backend gửi header `X-API-Key` đến ESP32. Giới hạn và thời gian nghỉ của backend phải khớp firmware. Mặc định là 900 giây chạy tối đa và 60 giây nghỉ. [Cấu hình firmware](../include/config.h) · [API ESP32](pump-api.md)
 3. Khởi động PostgreSQL từ thư mục gốc bằng `docker compose up -d postgres`. Database mới tự chạy `01`, `02` và `03`. Với database đã có, chạy `02` nếu chưa áp dụng, rồi chạy `03` **trước khi sử dụng API xóa lịch**. Ví dụ dưới đây dùng user và database `smartgarden` từ file mẫu. Các file SQL đã được Compose gắn vào container.
 
@@ -210,4 +212,4 @@ Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, tr�
    ```
 
    `03` giữ `scheduleId` cho các lần xóa từ lúc áp dụng migration. Các ID đã thành `null` do xóa trước đó cần dữ liệu gốc để khôi phục. [Migration 03](../db/init/03-preserve-watering-history.sql)
-4. Vào `smart-garden-backend` và chạy `bash ./mvnw spring-boot:run` trên Bash hoặc `.\mvnw.cmd spring-boot:run` trên PowerShell. Backend kiểm tra schema khi khởi động. Kiểm tra triển khai bằng `GET /api/schedules`, `GET /api/pump/status` và `GET /api/sensor-readings/latest`. `deviceReachable: true` xác nhận backend đọc được trạng thái ESP32.
+4. Vào `smart-garden-backend` và chạy `bash ./mvnw spring-boot:run` trên Bash hoặc `.\mvnw.cmd spring-boot:run` trên PowerShell. Maven chạy ứng dụng với thư mục làm việc là thư mục gốc của repo để Spring tìm thấy `.env`. Nếu chạy trực tiếp từ IDE hoặc bằng JAR, đặt thư mục làm việc là thư mục gốc. Backend kiểm tra schema khi khởi động. Kiểm tra triển khai bằng `GET /api/schedules`, `GET /api/pump/status` và `GET /api/sensor-readings/latest`. `deviceReachable: true` xác nhận backend đọc được trạng thái ESP32.
