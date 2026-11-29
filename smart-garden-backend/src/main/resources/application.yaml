@@ -26,12 +26,13 @@ server:
 app:
   timezone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
 
-thingspeak:
-  channel-id: ${THINGSPEAK_CHANNEL_ID}
-  feeds-url: ${THINGSPEAK_FEEDS_URL:https://api.thingspeak.com/channels/{channelId}/feeds.json}
-  read-api-key: ${THINGSPEAK_READ_API_KEY:}
-  results: ${THINGSPEAK_RESULTS:8000}
-  poll-interval-ms: ${THINGSPEAK_POLL_INTERVAL_MS:30000}
+mqtt:
+  host: ${MQTT_HOST:localhost}
+  port: ${MQTT_PORT:1883}
+  username: ${MQTT_USERNAME:}
+  password: ${MQTT_PASSWORD:}
+  topic: ${MQTT_TOPIC:smartgarden/+/telemetry}
+  client-id: ${MQTT_CLIENT_ID:smart-garden-backend}
 
 notifications:
   soil-moisture-low-percent: ${SOIL_MOISTURE_LOW_PERCENT:30}

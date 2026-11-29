@@ -1,6 +1,6 @@
-export const LIMITS = { soilOn: 30, soilOff: 45, maxRunSeconds: 30, cooldownSeconds: 60 };
+export const LIMITS = { soilOn: 30, soilOff: 45, maxRunSeconds: 900, cooldownSeconds: 60 };
 
-// ESP32 gửi mỗi 20 giây, backend đồng bộ mỗi 30 giây.
+// ESP32 gửi mỗi 20 giây; backend lưu ngay khi nhận MQTT message.
 export const STALE_AFTER_MS = 2 * 60_000;
 
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -16,6 +16,7 @@ export function normalizeReading(raw) {
     soil: pick(raw.soil),
     light: pick(raw.light),
     pumpStatus: pick(raw.pumpStatus),
+    waterStatus: pick(raw.waterStatus),
   };
 }
 
@@ -76,7 +77,7 @@ export function buildAlerts({ latest, pump, backendError, now }) {
   if (backendError) {
     alerts.push({ level: 'critical', text: 'Không lấy được dữ liệu từ backend. Kiểm tra Spring Boot (cổng 8081) và cơ sở dữ liệu.' });
   } else if (latest && now - latest.time > STALE_AFTER_MS) {
-    alerts.push({ level: 'warning', text: `Số đo đã cũ (${relativeTime(latest.time, now)}). Kiểm tra ESP32, Wi-Fi và ThingSpeak.` });
+    alerts.push({ level: 'warning', text: `Số đo đã cũ (${relativeTime(latest.time, now)}). Kiểm tra ESP32, Wi-Fi và HiveMQ.` });
   }
   if (pump && pump.waterAvailable === false) {
     alerts.push({ level: 'critical', text: 'Bình hết nước. Bơm bị khóa cho đến khi bạn châm thêm nước.' });

@@ -10,10 +10,21 @@ static unsigned long lastSend = 0;
 static unsigned long lastRetry = 0;
 static unsigned long lastQueueCheck = 0;
 
+static bool ensureOfflineQueueFile(){
+    if(!fsReady) return false;
+
+    File file = LittleFS.open(OFFLINE_FILE, "a");
+    if(!file){
+        Serial.println("[LittleFS] Cannot create offline queue file.");
+        return false;
+    }
+    file.close();
+    return true;
+}
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
-String mqttTopic = String("channels/") + CHANNEL_ID + "/publish";
+String mqttTopic = MQTT_TOPIC;
 
 void wifi_init(){
     WiFi.mode(WIFI_STA);
@@ -72,6 +83,7 @@ void cloud_init(){
             LittleFS.remove(BACKUP_FILE);
         }
         LittleFS.remove(TEMP_FILE);
+        ensureOfflineQueueFile();
     }
 
     mqtt.setServer(MQTT_SERVER, MQTT_PORT);
@@ -89,11 +101,12 @@ bool mqtt_connect(){
 
     if(mqtt.connected()) return true;
 
-    bool success = mqtt.connect(
-        MQTT_CLIENT_ID,
-        MQTT_USERNAME,
-        MQTT_PASSWORD
-    );
+    bool success;
+    if(String(MQTT_USERNAME).isEmpty()){
+        success = mqtt.connect(MQTT_CLIENT_ID);
+    } else {
+        success = mqtt.connect(MQTT_CLIENT_ID, MQTT_USERNAME, MQTT_PASSWORD);
+    }
 
     if(success){
         Serial.println("MQTT connected!");
@@ -109,13 +122,12 @@ bool mqtt_send(const SensorData& data){
         return false;
     }
 
-    String payload =
-        "field1=" + String(data.temp, 2) +
-        "&field2="+ String(data.air, 2) +
-        "&field3="+ String(data.soil, 2) +
-        "&field4="+ String(data.light, 2)+
-        "&field5="+ String(data.pump ? 1 : 0)+
-        "&field6="+ String(data.water ? 1 : 0);
+    String payload = "{\"temperature\":" + String(data.temp, 2) +
+        ",\"airHumidity\":" + String(data.air, 2) +
+        ",\"soil\":" + String(data.soil, 2) +
+        ",\"light\":" + String(data.light, 2) +
+        ",\"pump\":" + String(data.pump ? "true" : "false") +
+        ",\"water\":" + String(data.water ? "true" : "false") + "}";
     
     bool success = mqtt.publish(
         mqttTopic.c_str(),
@@ -123,12 +135,17 @@ bool mqtt_send(const SensorData& data){
         false
     );
 
-    if(success) lastSend = millis();
+    if(success){
+        lastSend = millis();
+        Serial.println("[MQTT] Telemetry published.");
+    } else {
+        Serial.printf("[MQTT] Publish failed; state: %d\n", mqtt.state());
+    }
     return success;
 }
 
 bool cloud_save_offline(const SensorData& data){
-    if(!fsReady) return false;
+    if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "a");
     if(!file) return false;
@@ -153,8 +170,7 @@ bool cloud_save_offline(const SensorData& data){
 }
 
 bool cloud_has_pending(){
-    if(!fsReady || !LittleFS.exists(OFFLINE_FILE))
-        return false;
+    if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "r");
     if(!file) return false;
@@ -167,6 +183,7 @@ bool cloud_has_pending(){
 void cloud_clear_offline(){
     if(fsReady){
         LittleFS.remove(OFFLINE_FILE);
+        ensureOfflineQueueFile();
     }
 }
 
@@ -215,7 +232,8 @@ static bool replaceQueueWithRemaining(File& source){
 
     if(remainingSize == 0){
         LittleFS.remove(TEMP_FILE);
-        return LittleFS.remove(OFFLINE_FILE);
+        LittleFS.remove(OFFLINE_FILE);
+        return ensureOfflineQueueFile();
     }
 
     LittleFS.remove(BACKUP_FILE);

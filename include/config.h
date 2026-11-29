@@ -38,7 +38,7 @@
 #define PUMP_CONTROL_INTERVAL 1000UL
 
 
-// ThingSpeak và hàng đợi ngoại tuyến
+// MQTT cloud và hàng đợi ngoại tuyến
 #define OFFLINE_FILE "/offline.csv"
 #define TEMP_FILE "/offline.tmp"
 #define BACKUP_FILE "/offline.bak"

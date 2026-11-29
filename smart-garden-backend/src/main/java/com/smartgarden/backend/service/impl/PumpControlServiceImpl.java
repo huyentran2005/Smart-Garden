@@ -324,7 +324,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 			Short water = reading.getWaterStatus();
 			if (water != null && water.intValue() == 0
 					&& reading.getRecordedAt().isAfter(run.getStartedAt())) {
-				log.warn("ThingSpeak reports empty water tank during run #{}", run.getId());
+				log.warn("Cloud telemetry reports empty water tank during run #{}", run.getId());
 				stopRun(run, StopReason.WATER_EMPTY, now);
 			}
 		});

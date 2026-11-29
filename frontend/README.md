@@ -28,8 +28,8 @@ export DB_NAME=smartgarden DB_USER=smartgarden DB_PASSWORD=<mật-khẩu> DB_POR
 export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:$DB_PORT/$DB_NAME
 export SPRING_DATASOURCE_USERNAME=$DB_USER
 export SPRING_DATASOURCE_PASSWORD=$DB_PASSWORD
-export THINGSPEAK_CHANNEL_ID=<mã-kênh>
-export THINGSPEAK_READ_API_KEY=<khóa-đọc>   # bỏ qua nếu kênh công khai
+export MQTT_HOST=localhost MQTT_PORT=1883
+export MQTT_TOPIC=smartgarden/+/telemetry
 
 docker compose up -d
 cd smart-garden-backend && ./mvnw spring-boot:run
@@ -71,7 +71,7 @@ Chỉ dùng trong mạng tin cậy, không mở ra Internet.
 
 | Thông tin | Đường đi |
 | --- | --- |
-| Độ ẩm đất, nhiệt độ, độ ẩm không khí, ánh sáng, thời điểm đo | ESP32 → ThingSpeak → backend → web |
+| Độ ẩm đất, nhiệt độ, độ ẩm không khí, ánh sáng, thời điểm đo | ESP32 → HiveMQ → backend → web |
 | Trạng thái bơm, chế độ, bình nước | ESP32 → web |
 | Ngưỡng 30% / 45%, bơm 30 giây, nghỉ 60 giây | `include/config.h` |
 

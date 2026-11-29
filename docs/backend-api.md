@@ -53,7 +53,7 @@ Thời lượng vượt giới hạn trả `400 INVALID_DURATION`. Các mã `RUN
 
 - Khi bể đã cạn, ESP32 chặn bật bơm. Lệnh bật tay qua backend trả `409 WATER_EMPTY`. Lượt bật tay hoặc theo lịch bị từ chối vì hết nước được ghi `SKIPPED` và có thông báo `WATER_EMPTY`.
 - Khi bể cạn giữa lúc tưới, ESP32 tự ngắt sau khi tín hiệu phao ổn định khoảng 1 giây. Nếu backend phát hiện bể cạn khi theo dõi lượt, backend đóng lượt với `status: FINISHED`, `stopReason: WATER_EMPTY` và tạo thông báo.
-- Backend đọc trạng thái ESP32 khi đủ khoảng `PUMP_STATUS_POLL_SECONDS` (mặc định 5 giây) giữa các lần đọc. Nếu không đọc được, backend kiểm tra mẫu ThingSpeak mới nhất có thời điểm sau khi lượt bắt đầu. Phao nước tiếp tục hoạt động ngay cả khi backend mất kết nối.
+- Backend đọc trạng thái ESP32 khi đủ khoảng `PUMP_STATUS_POLL_SECONDS` (mặc định 5 giây) giữa các lần đọc. Nếu không đọc được, backend kiểm tra mẫu telemetry MQTT mới nhất có thời điểm sau khi lượt bắt đầu. Phao nước tiếp tục hoạt động ngay cả khi backend mất kết nối.
 
 ## 2. Lịch tưới — `/api/schedules`
 
@@ -196,11 +196,11 @@ Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, tr�
 }
 ```
 
-`pumpStatus` là 1 khi bơm đang chạy và 0 khi đã tắt. `waterStatus` lấy từ ThingSpeak `field6`, với 1 là còn nước, 0 là hết nước và `null` là thiếu dữ liệu. Job ThingSpeak chạy lần đầu sau khoảng 5 giây, rồi mặc định chờ 30 giây sau khi lần chạy trước kết thúc. Job thêm mẫu mới theo `entry_id`. Các giá trị `waterStatus` còn thiếu ở bản ghi cũ được giữ nguyên.
+`pumpStatus` là 1 khi bơm đang chạy và 0 khi đã tắt. `waterStatus` lấy từ telemetry MQTT, với 1 là còn nước, 0 là hết nước và `null` là thiếu dữ liệu. Backend lưu mẫu ngay khi nhận message từ topic MQTT. Các giá trị `waterStatus` còn thiếu ở bản ghi cũ được giữ nguyên.
 
 ## Triển khai
 
-1. Chuẩn bị Java 21 và Docker Compose. Dùng [`.env.example`](../.env.example) làm mẫu rồi xuất các biến vào môi trường của terminal. Với Bash, khai báo bằng `export` trong `env.sh`, đặt giá trị chứa khoảng trắng trong dấu nháy, rồi chạy `source ./env.sh` từ thư mục gốc. Xuất cả nhóm `SPRING_DATASOURCE_*` để backend kết nối PostgreSQL. Điền `THINGSPEAK_CHANNEL_ID` và thêm `THINGSPEAK_READ_API_KEY` nếu channel riêng tư.
+1. Chuẩn bị Java 21 và Docker Compose. Dùng [`.env.example`](../.env.example) làm mẫu rồi xuất các biến vào môi trường của terminal. Với Bash, khai báo bằng `export` trong `env.sh`, đặt giá trị chứa khoảng trắng trong dấu nháy, rồi chạy `source ./env.sh` từ thư mục gốc. Xuất cả nhóm `SPRING_DATASOURCE_*` để backend kết nối PostgreSQL và cấu hình `MQTT_HOST`, `MQTT_PORT`, `MQTT_TOPIC` cho HiveMQ.
 2. Đặt `ESP32_BASE_URL` thành địa chỉ thật của ESP32 mà backend có thể truy cập. `http://192.168.1.100` là giá trị mẫu. Nếu firmware đặt `PUMP_API_KEY`, đặt `ESP32_API_KEY` cùng giá trị để backend gửi header `X-API-Key` đến ESP32. Giới hạn và thời gian nghỉ của backend phải khớp firmware. Mặc định là 900 giây chạy tối đa và 60 giây nghỉ. [Cấu hình firmware](../include/config.h) · [API ESP32](pump-api.md)
 3. Khởi động PostgreSQL từ thư mục gốc bằng `docker compose up -d postgres`. Database mới tự chạy `01`, `02` và `03`. Với database đã có, chạy `02` nếu chưa áp dụng, rồi chạy `03` **trước khi sử dụng API xóa lịch**. Ví dụ dưới đây dùng user và database `smartgarden` từ file mẫu. Các file SQL đã được Compose gắn vào container.
 
