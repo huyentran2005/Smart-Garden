@@ -11,12 +11,10 @@ import java.util.Optional;
 
 public interface WateringLogRepository extends JpaRepository<WateringLog, Long> {
 
-	Optional<WateringLog> findFirstByZoneIdAndStatus(Long zoneId, WateringStatus status);
+	Optional<WateringLog> findFirstByStatus(WateringStatus status);
 
-	List<WateringLog> findAllByStatus(WateringStatus status);
+	boolean existsByStatus(WateringStatus status);
 
-	boolean existsByZoneIdAndStatus(Long zoneId, WateringStatus status);
-
-	List<WateringLog> findByZoneIdAndStartedAtGreaterThanEqualAndStartedAtLessThanAndStatusIn(
-			Long zoneId, Instant from, Instant to, Collection<WateringStatus> statuses);
+	List<WateringLog> findByStartedAtGreaterThanEqualAndStartedAtLessThanAndStatusIn(
+			Instant from, Instant to, Collection<WateringStatus> statuses);
 }
