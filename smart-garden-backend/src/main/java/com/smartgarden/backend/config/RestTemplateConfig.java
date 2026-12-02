@@ -9,8 +9,6 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.DefaultResponseErrorHandler;
 import org.springframework.web.client.RestTemplate;
 
-import java.io.IOException;
-import java.net.HttpURLConnection;
 import java.time.Duration;
 
 @Configuration
@@ -24,16 +22,8 @@ public class RestTemplateConfig {
 
 	@Bean("esp32RestTemplate")
 	public RestTemplate esp32RestTemplate(Esp32Properties properties) {
-		SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory() {
-			@Override
-			protected void prepareConnection(HttpURLConnection connection, String httpMethod) throws IOException {
-				super.prepareConnection(connection, httpMethod);
-				connection.setInstanceFollowRedirects(false);
-			}
-		};
-		requestFactory.setConnectTimeout(properties.connectTimeout());
-		requestFactory.setReadTimeout(properties.readTimeout());
-		RestTemplate restTemplate = new RestTemplate(requestFactory);
+		RestTemplate restTemplate = new RestTemplate(
+				factory(properties.connectTimeout(), properties.readTimeout()));
 		restTemplate.setErrorHandler(new DefaultResponseErrorHandler() {
 			@Override
 			public boolean hasError(ClientHttpResponse response) {

@@ -6,6 +6,7 @@ import java.time.Duration;
 
 @ConfigurationProperties(prefix = "esp32")
 public record Esp32Properties(
+		String baseUrl,
 		String apiKey,
 		Duration connectTimeout,
 		Duration readTimeout) {

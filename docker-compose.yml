@@ -4,7 +4,7 @@ services:
     container_name: smartgarden-db
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:?hãy đặt DB_NAME trong file .env hoặc biến môi trường}
+      POSTGRES_DB: ${DB_NAME:?hãy chạy source ./env.sh trước}
       POSTGRES_USER: ${DB_USER:?}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?}
       TZ: UTC
