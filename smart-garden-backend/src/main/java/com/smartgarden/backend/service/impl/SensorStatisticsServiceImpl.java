@@ -41,11 +41,11 @@ public class SensorStatisticsServiceImpl implements SensorStatisticsService {
 
 	@Override
 	@Transactional(readOnly = true)
-	public SensorStatisticsResponse getStatistics(LocalDate from, LocalDate to, Granularity requested) {
+	public SensorStatisticsResponse getStatistics(Long deviceId, LocalDate from, LocalDate to, Granularity requested) {
 		DateRange range = rangeResolver.resolve(from, to);
 		Granularity granularity = chooseGranularity(range, requested);
 
-		Object[] summaryRow = repository.summary(range.start(), range.end());
+		Object[] summaryRow = repository.summary(deviceId, range.start(), range.end());
 		SensorSummary summary = new SensorSummary(
 				metric(summaryRow, 0),
 				metric(summaryRow, 3),
@@ -54,7 +54,7 @@ public class SensorStatisticsServiceImpl implements SensorStatisticsService {
 		long sampleCount = toLong(summaryRow[12]);
 
 		List<SensorSeriesPoint> series = repository
-				.series(range.start(), range.end(), granularity, zone.getId()).stream()
+				.series(deviceId, range.start(), range.end(), granularity, zone.getId()).stream()
 				.map(row -> new SensorSeriesPoint(
 						Instant.ofEpochSecond(toLong(row[0])),
 						round(row[1]), round(row[2]), round(row[3]), round(row[4]),

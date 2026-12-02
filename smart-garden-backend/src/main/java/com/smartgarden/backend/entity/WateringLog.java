@@ -22,6 +22,9 @@ public class WateringLog {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Column(nullable = false)
+	private Long zoneId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "source", nullable = false, length = 20)
 	private WateringSource source;
@@ -58,9 +61,10 @@ public class WateringLog {
 	protected WateringLog() {
 	}
 
-	public static WateringLog running(WateringSource source, Long scheduleId,
+	public static WateringLog running(Long zoneId, WateringSource source, Long scheduleId,
 			Integer requestedDurationSeconds, Instant startedAt, String restoreMode) {
 		WateringLog log = new WateringLog();
+		log.zoneId = zoneId;
 		log.source = source;
 		log.scheduleId = scheduleId;
 		log.status = WateringStatus.RUNNING;
@@ -70,9 +74,10 @@ public class WateringLog {
 		return log;
 	}
 
-	public static WateringLog rejected(WateringSource source, Long scheduleId,
+	public static WateringLog rejected(Long zoneId, WateringSource source, Long scheduleId,
 			Integer requestedDurationSeconds, Instant at, WateringStatus status, String message) {
 		WateringLog log = new WateringLog();
+		log.zoneId = zoneId;
 		log.source = source;
 		log.scheduleId = scheduleId;
 		log.requestedDurationSeconds = requestedDurationSeconds;
@@ -106,6 +111,7 @@ public class WateringLog {
 		this.message = message;
 	}
 
+	public Long getZoneId() { return zoneId; }
 	public Long getId() { return id; }
 	public WateringSource getSource() { return source; }
 	public Long getScheduleId() { return scheduleId; }

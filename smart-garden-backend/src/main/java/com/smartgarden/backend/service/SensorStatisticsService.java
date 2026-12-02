@@ -7,5 +7,5 @@ import java.time.LocalDate;
 
 public interface SensorStatisticsService {
 
-	SensorStatisticsResponse getStatistics(LocalDate from, LocalDate to, Granularity granularity);
+	SensorStatisticsResponse getStatistics(Long deviceId, LocalDate from, LocalDate to, Granularity granularity);
 }
