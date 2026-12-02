@@ -4,36 +4,42 @@ import com.smartgarden.backend.entity.WateringSchedule;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface WateringScheduleRepository extends JpaRepository<WateringSchedule, Long> {
 
-	List<WateringSchedule> findAllByOrderByDayOfWeekAscStartTimeAsc();
+    List<WateringSchedule> findByZoneIdOrderByDayOfWeekAscStartTimeAsc(Long zoneId);
 
-	List<WateringSchedule> findByDayOfWeek(Integer dayOfWeek);
+    List<WateringSchedule> findByZoneIdAndDayOfWeek(Long zoneId, Integer dayOfWeek);
 
-	List<WateringSchedule> findByEnabledTrue();
+    List<WateringSchedule> findByZoneIdAndEnabledTrue(Long zoneId);
 
-	List<WateringSchedule> findByEnabledTrueAndDayOfWeek(Integer dayOfWeek);
+    List<WateringSchedule> findByEnabledTrueAndDayOfWeekOrderByStartTimeAscIdAsc(Integer dayOfWeek);
 
-	@Modifying(clearAutomatically = true)
-	@Query("UPDATE WateringSchedule s SET s.enabled = :enabled, s.updatedAt = :now "
-			+ "WHERE s.id = :id AND s.enabled <> :enabled")
-	void updateEnabled(@Param("id") Long id, @Param("enabled") boolean enabled, @Param("now") Instant now);
+    Optional<WateringSchedule> findByIdAndZoneId(Long id, Long zoneId);
 
-	@Modifying(clearAutomatically = true)
-	@Query("UPDATE WateringSchedule s SET s.enabled = :enabled, s.updatedAt = :now "
-			+ "WHERE s.enabled <> :enabled")
-	int updateAllEnabled(@Param("enabled") boolean enabled, @Param("now") Instant now);
+    @Modifying
+    @Query("DELETE FROM WateringSchedule s WHERE s.zoneId = :zoneId")
+    void deleteForZone(Long zoneId);
 
-	@Transactional
-	@Modifying(clearAutomatically = true)
-	@Query("UPDATE WateringSchedule s SET s.lastTriggeredOn = :date "
-			+ "WHERE s.id = :id AND s.enabled = true AND (s.lastTriggeredOn IS NULL OR s.lastTriggeredOn < :date)")
-	int claimTrigger(@Param("id") Long id, @Param("date") LocalDate date);
+    @Modifying
+    @Query("""
+            UPDATE WateringSchedule s SET s.enabled = :enabled, s.updatedAt = :now
+            WHERE s.zoneId = :zoneId AND (:id IS NULL OR s.id = :id) AND s.enabled <> :enabled
+            """)
+    int updateEnabled(Long zoneId, Long id, boolean enabled, Instant now);
+
+    @Modifying
+    @Query("""
+            UPDATE WateringSchedule s SET s.lastTriggeredOn = :date
+            WHERE s.id = :id AND s.dayOfWeek = :day AND s.startTime = :startTime
+            AND s.durationSeconds = :duration AND s.enabled = true
+            AND (s.lastTriggeredOn IS NULL OR s.lastTriggeredOn < :date)
+            """)
+    int claimTrigger(Long id, LocalDate date, int day, LocalTime startTime, int duration);
 }

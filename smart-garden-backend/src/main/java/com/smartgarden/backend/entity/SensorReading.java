@@ -15,6 +15,9 @@ public class SensorReading {
 	@Column(name = "entry_id", nullable = false)
 	private Long entryId;
 
+	@Column(nullable = false)
+	private Long deviceId;
+
 	@Column(name = "recorded_at", nullable = false)
 	private Instant recordedAt;
 
@@ -39,8 +42,9 @@ public class SensorReading {
 	protected SensorReading() {
 	}
 
-	public SensorReading(Long entryId, Instant recordedAt, Double temperature,
+	public SensorReading(Long deviceId, Long entryId, Instant recordedAt, Double temperature,
 			Double airHumidity, Double soil, Double light, Short pumpStatus, Short waterStatus) {
+		this.deviceId = deviceId;
 		this.entryId = entryId;
 		this.recordedAt = recordedAt;
 		this.temperature = temperature;

@@ -6,5 +6,5 @@ import java.util.Optional;
 
 public interface SensorReadingService {
 
-	Optional<LatestSensorReadingResponse> findLatestReading();
+	Optional<LatestSensorReadingResponse> findLatestReading(Long deviceId);
 }

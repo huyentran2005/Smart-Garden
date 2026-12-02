@@ -1,151 +1,51 @@
-# Kiến trúc nhiều ESP32
+# Kết nối nhiều ESP32 với backend
 
-Tài liệu này mô tả cách mở rộng Smart Garden để nhiều ESP32 gửi dữ liệu về cùng
-một backend và lưu riêng theo từng thiết bị.
+Mỗi khu đất gắn với một ESP32 của cùng tài khoản. Backend nhận số đo qua MQTT,
+lưu vào PostgreSQL và gửi lệnh điều khiển bơm qua HTTP trong mạng LAN.
 
-## Kiến trúc tổng thể
+## Định danh và nhận thiết bị
 
-```text
-ESP32-01 ─┐
-ESP32-02 ─┼─ MQTT HiveMQ ── Backend ── PostgreSQL ── Frontend
-ESP32-03 ─┘
-```
+- `hardwareId` là `ESP32-` cộng 12 ký tự hex viết hoa của MAC, bỏ dấu hai chấm.
+  Ví dụ `A4:F0:0F:65:8C:48` thành `ESP32-A4F00F658C48`.
+- Dùng cùng ID làm MQTT client ID. Trong payload MQTT, trường chứa ID này tên là `deviceId`.
+- Mã nhận thiết bị là 8 ký tự hex đầu của HMAC-SHA256. Khóa là chuỗi UTF-8
+  `CLAIM_SECRET` dùng chung với backend, thông điệp là `hardwareId` theo đúng dạng trên.
+  Ví dụ, nếu bốn byte đầu của digest là `a4 f0 0f 65` thì mã hiển thị là `A4F00F65`.
+  Người dùng nhập mã cùng `hardwareId` để nhận ESP32.
+- `deviceId` trong API tạo khu là ID số mà `GET /api/devices` trả về.
 
-Mỗi ESP32 vẫn tự đọc cảm biến và điều khiển máy bơm. Backend chỉ tiếp nhận,
-lưu trữ và cung cấp dữ liệu cho frontend. Không nên cho ESP32 kết nối trực tiếp
-đến PostgreSQL.
+## MQTT
 
-## Định danh thiết bị và đăng ký frontend
-
-ESP32 không tự biết ID do người dùng đặt trên frontend. Vì vậy không nên để
-frontend tự sinh một ID ngẫu nhiên mà ESP32 không biết. Cách đơn giản nhất là
-ESP32 tự lấy MAC của mình rồi tạo `deviceId` ổn định:
-
-```cpp
-String mac = WiFi.macAddress();
-mac.replace(":", "");
-String deviceId = "ESP32-" + mac;
-```
-
-Ví dụ:
-
-```text
-MAC:      A4:F0:0F:65:8C:48
-deviceId: ESP32-A4F00F658C48
-```
-
-Khi khởi động, ESP32 nên in MAC và `deviceId` ra Serial Monitor hoặc hiển thị
-trong trang cấu hình/QR. Người dùng mở frontend, chọn **Thêm ESP32**, rồi nhập
-hoặc quét `deviceId`. Backend lưu thiết bị và liên kết thiết bị đó với tài
-khoản hoặc chậu cây.
-
-Tên người dùng đặt nên lưu riêng với ID phần cứng:
-
-```text
-device_id:    ESP32-A4F00F658C48
-display_name: Chậu ban công
-```
-
-Không nên đổi `deviceId` gốc vì nó được tạo từ MAC của phần cứng.
-
-Mỗi ESP32 cũng phải dùng MQTT client ID riêng. Có thể dùng chính `deviceId` làm
-MQTT client ID để broker không ngắt kết nối một thiết bị khi thiết bị khác
-đăng nhập.
-
-## MQTT topic và payload
-
-Thiết bị gửi dữ liệu lên topic riêng theo mẫu:
-
-```text
-smartgarden/{deviceId}/telemetry
-```
-
-Ví dụ:
-
-```text
-smartgarden/esp32-garden-01/telemetry
-smartgarden/esp32-garden-02/telemetry
-```
-
-Backend subscribe wildcard:
-
-```text
-smartgarden/+/telemetry
-```
-
-Payload đề xuất:
+ESP32 gửi lên `smartgarden/{hardwareId}/telemetry`. Backend mặc định
+subscribe `smartgarden/+/telemetry`.
 
 ```json
 {
-  "deviceId": "esp32-garden-01",
+  "deviceId": "ESP32-A4F00F658C48",
+  "ip": "192.168.1.100",
   "temperature": 30.2,
-  "humidity": 65.0,
+  "airHumidity": 65.0,
   "soil": 42.5,
   "light": 12000,
   "pump": false,
-  "waterAvailable": true,
-  "recordedAt": "2026-11-30T10:20:00Z"
+  "water": true
 }
 ```
 
-`deviceId` trong payload phải khớp với ID trong topic. Backend nên kiểm tra
-điều này trước khi lưu dữ liệu. ESP32 tự biết `deviceId` vì đã tạo nó từ MAC,
-không cần người dùng nạp lại ID sau khi đăng ký frontend.
+- `deviceId` phải khớp với ID trong topic. `ip` là địa chỉ IPv4 riêng trong LAN
+  của ESP32, thuộc một trong các dải `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`.
+- Các số đo là JSON number. `pump` và `water` là JSON boolean.
+- Telemetry hợp lệ tạo hoặc cập nhật thiết bị, gồm IP và thời điểm liên lạc gần nhất.
+  Backend chỉ lưu số đo sau khi tài khoản đã nhận thiết bị. `recordedAt` trong API
+  là giờ backend nhận MQTT, kể cả mẫu được gửi từ hàng đợi của ESP32.
+- Thiết bị online khi thời điểm liên lạc gần nhất nằm trong `DEVICE_ONLINE_SECONDS`
+  (mặc định 120 giây). Broker của bản demo cho phép xuất bản MQTT ẩn danh, vì vậy
+  chỉ chạy trong mạng tin cậy.
 
+## Điều khiển bơm
 
-## API backend
-
-API phải lọc theo thiết bị thay vì chỉ lấy bản ghi mới nhất của toàn hệ thống:
-
-```text
-GET /api/devices
-GET /api/devices/{deviceId}/sensor-readings/latest
-GET /api/devices/{deviceId}/sensor-readings/history
-```
-
-Frontend hiển thị danh sách thiết bị, cho phép chọn chậu/ESP32 rồi gọi API với
-`deviceId` tương ứng.
-
-## Điều khiển máy bơm hiện tại
-
-Logic rulebase vẫn chạy độc lập trên từng ESP32. Mỗi thiết bị tự quyết định
-khi nào tưới dựa trên cảm biến của chính nó.
-
-Ở lớp backend, chỉ thêm `{deviceId}` vào endpoint hiện tại để xác định ESP32
-đích:
-
-| Method | Endpoint | Chức năng |
-|---|---|---|
-| `GET` | `/api/devices/{deviceId}/pump` | Đọc trạng thái bơm |
-| `POST` | `/api/devices/{deviceId}/pump/on` | Bật bơm thủ công |
-| `POST` | `/api/devices/{deviceId}/pump/off` | Tắt bơm và giữ chế độ thủ công |
-| `POST` | `/api/devices/{deviceId}/pump/auto` | Chuyển lại chế độ tự động và mở khóa tưới |
-
-Ví dụ với `deviceId = ESP32-A4F00F658C48`:
-
-```text
-GET  /api/devices/ESP32-A4F00F658C48/pump
-POST /api/devices/ESP32-A4F00F658C48/pump/on
-POST /api/devices/ESP32-A4F00F658C48/pump/off
-POST /api/devices/ESP32-A4F00F658C48/pump/auto
-```
-
-Backend lấy IP đã lưu của `deviceId`, sau đó gọi API tương ứng trên ESP32. API
-phía ESP32 không đổi, vẫn giữ nguyên các endpoint hiện tại:
-
-```text
-GET  http://<esp32-ip>/api/pump
-POST http://<esp32-ip>/api/pump/on
-POST http://<esp32-ip>/api/pump/off
-POST http://<esp32-ip>/api/pump/auto
-```
-
-Nếu `PUMP_API_KEY` được cấu hình trong `include/secrets.h`, request backend gửi
-tới ESP32 phải có header:
-
-```text
-X-API-Key: <pump-api-key>
-```
-
-Backend phải chọn đúng IP của ESP32 theo `deviceId`, không được dùng chung IP
-cố định cho nhiều thiết bị.
+Frontend gửi JWT và `zoneId` qua query string hoặc JSON body tùy endpoint.
+Backend dùng IP gần nhất của thiết bị gắn với khu và gọi `GET /api/pump` hoặc `POST /api/pump/{on,off,auto}` trên ESP32. Nếu
+firmware cấu hình `PUMP_API_KEY`, backend gửi giá trị `ESP32_API_KEY` qua
+header `X-API-Key`. Giới hạn thời lượng và thời gian nghỉ cần khớp giữa hai bên.
+[API backend](backend-api.md) · [API ESP32](pump-api.md)
