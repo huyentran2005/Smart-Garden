@@ -2,7 +2,9 @@ spring:
   application:
     name: smart-garden-backend
   config:
-    import: "optional:file:./.env[extension=.properties][encoding=UTF-8]"
+    import:
+      - "optional:file:../.env[extension=.properties][encoding=UTF-8]"
+      - "optional:file:./.env[extension=.properties][encoding=UTF-8]"
   datasource:
     url: ${SPRING_DATASOURCE_URL:}
     username: ${SPRING_DATASOURCE_USERNAME:}
