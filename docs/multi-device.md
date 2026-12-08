@@ -92,9 +92,16 @@ Payload đề xuất:
 điều này trước khi lưu dữ liệu. ESP32 tự biết `deviceId` vì đã tạo nó từ MAC,
 không cần người dùng nạp lại ID sau khi đăng ký frontend.
 
+<<<<<<< HEAD
+
 ## API backend
 
-API phải lọc theo thiết bị thay vì chỉ lấy bản ghi mới nhất của toàn hệ thống:
+=======
+
+## API backend
+
+> > > > > > > d3e1e1686b01188129ce349fd98ba1dad6040252
+> > > > > > > API phải lọc theo thiết bị thay vì chỉ lấy bản ghi mới nhất của toàn hệ thống:
 
 ```text
 GET /api/devices

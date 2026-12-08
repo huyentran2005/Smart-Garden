@@ -19,11 +19,6 @@ public class Notification {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column(nullable = false)
-	private Long userId;
-
-	private Long zoneId;
-
 	@Enumerated(EnumType.STRING)
 	@Column(name = "type", nullable = false, length = 30)
 	private NotificationType type;
@@ -40,13 +35,18 @@ public class Notification {
 	protected Notification() {
 	}
 
+	public Notification(NotificationType type, String message, Instant createdAt) {
+		this.type = type;
+		this.message = message.length() > 255 ? message.substring(0, 255) : message;
+		this.createdAt = createdAt;
+	}
+
 	public void markRead(Instant at) {
 		if (readAt == null) {
 			readAt = at;
 		}
 	}
 
-	public Long getZoneId() { return zoneId; }
 	public Long getId() { return id; }
 	public NotificationType getType() { return type; }
 	public String getMessage() { return message; }

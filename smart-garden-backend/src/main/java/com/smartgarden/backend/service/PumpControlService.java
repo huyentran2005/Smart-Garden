@@ -2,17 +2,16 @@ package com.smartgarden.backend.service;
 
 import com.smartgarden.backend.dto.PumpStatusResponse;
 import com.smartgarden.backend.entity.WateringSchedule;
-import com.smartgarden.backend.entity.Zone;
 
 public interface PumpControlService {
 
-	PumpStatusResponse getStatus(Zone zone);
+	PumpStatusResponse getStatus();
 
-	PumpStatusResponse startManual(Zone zone, Integer durationSeconds);
+	PumpStatusResponse startManual(Integer durationSeconds);
 
-	PumpStatusResponse stopManual(Zone zone);
+	PumpStatusResponse stopManual();
 
-	PumpStatusResponse setAutomatic(Zone zone);
+	PumpStatusResponse setAutomatic();
 
 	void startScheduled(WateringSchedule schedule);
 

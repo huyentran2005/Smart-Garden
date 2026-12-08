@@ -1,11 +1,9 @@
 package com.smartgarden.backend.controller;
 
-import com.smartgarden.backend.config.CurrentUserId;
 import com.smartgarden.backend.dto.NotificationResponse;
 import com.smartgarden.backend.service.NotificationService;
-import com.smartgarden.backend.service.ZoneAccessService;
-import jakarta.validation.constraints.Positive;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,30 +16,24 @@ import java.util.Map;
 @RequestMapping("/api/notifications")
 public class NotificationController {
 
-    private final NotificationService notifications;
-    private final ZoneAccessService access;
+	private final NotificationService notificationService;
 
-    public NotificationController(NotificationService notifications, ZoneAccessService access) {
-        this.notifications = notifications;
-        this.access = access;
-    }
+	public NotificationController(NotificationService notificationService) {
+		this.notificationService = notificationService;
+	}
 
-    @GetMapping
-    public List<NotificationResponse> list(@CurrentUserId Long userId,
-            @RequestParam(required = false) @Positive Long zoneId, @RequestParam(defaultValue = "false") boolean unreadOnly) {
-        if (zoneId != null) {
-            access.requireOwnedZone(zoneId, userId);
-        }
-        return notifications.list(userId, zoneId, unreadOnly);
-    }
+	@GetMapping
+	public List<NotificationResponse> list(@RequestParam(defaultValue = "false") boolean unreadOnly) {
+		return notificationService.list(unreadOnly);
+	}
 
-    @PostMapping("/read")
-    public NotificationResponse markRead(@CurrentUserId Long userId, @RequestParam @Positive Long notificationId) {
-        return notifications.markRead(userId, notificationId);
-    }
+	@PostMapping("/{id}/read")
+	public NotificationResponse markRead(@PathVariable Long id) {
+		return notificationService.markRead(id);
+	}
 
-    @PostMapping("/read-all")
-    public Map<String, Integer> markAllRead(@CurrentUserId Long userId) {
-        return Map.of("updated", notifications.markAllRead(userId));
-    }
+	@PostMapping("/read-all")
+	public Map<String, Integer> markAllRead() {
+		return Map.of("updated", notificationService.markAllRead());
+	}
 }

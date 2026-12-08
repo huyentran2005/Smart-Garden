@@ -6,36 +6,29 @@ import com.smartgarden.backend.config.PumpProperties;
 import com.smartgarden.backend.dto.ActiveRunResponse;
 import com.smartgarden.backend.dto.Esp32PumpStatusDto;
 import com.smartgarden.backend.dto.PumpStatusResponse;
-import com.smartgarden.backend.entity.Device;
 import com.smartgarden.backend.entity.SensorReading;
 import com.smartgarden.backend.entity.StopReason;
 import com.smartgarden.backend.entity.WateringLog;
 import com.smartgarden.backend.entity.WateringSchedule;
 import com.smartgarden.backend.entity.WateringSource;
 import com.smartgarden.backend.entity.WateringStatus;
-import com.smartgarden.backend.entity.Zone;
 import com.smartgarden.backend.exception.ApiException;
-import com.smartgarden.backend.job.ZoneJobExecutor;
 import com.smartgarden.backend.repository.SensorReadingRepository;
 import com.smartgarden.backend.repository.WateringLogRepository;
-import com.smartgarden.backend.repository.ZoneRepository;
 import com.smartgarden.backend.service.NotificationService;
 import com.smartgarden.backend.service.PumpControlService;
-import com.smartgarden.backend.service.ZoneAccessService;
-import com.smartgarden.backend.service.ZonePumpLocks;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 @Service
 public class PumpControlServiceImpl implements PumpControlService {
@@ -52,12 +45,9 @@ public class PumpControlServiceImpl implements PumpControlService {
 	private final PumpProperties props;
 	private final Clock clock;
 
-	private final ZoneRepository zones;
-	private final ZoneAccessService access;
-	private final ZonePumpLocks locks;
-	private final ZoneJobExecutor jobs;
-	private final TransactionTemplate transactions;
-	private final ConcurrentHashMap<Long, PollState> polls = new ConcurrentHashMap<>();
+	private final ReentrantLock lock = new ReentrantLock();
+	private Long polledRunId;
+	private Instant lastPollAt = Instant.EPOCH;
 
 	public PumpControlServiceImpl(
 			Esp32PumpClient client,
@@ -65,30 +55,20 @@ public class PumpControlServiceImpl implements PumpControlService {
 			SensorReadingRepository sensorReadingRepository,
 			NotificationService notificationService,
 			PumpProperties props,
-			Clock clock, ZoneRepository zones, ZoneAccessService access, ZonePumpLocks locks, ZoneJobExecutor jobs,
-			TransactionTemplate transactions) {
+			Clock clock) {
 		this.client = client;
 		this.logRepository = logRepository;
 		this.sensorReadingRepository = sensorReadingRepository;
 		this.notificationService = notificationService;
 		this.props = props;
 		this.clock = clock;
-		this.zones = zones;
-		this.access = access;
-		this.locks = locks;
-		this.jobs = jobs;
-		this.transactions = transactions;
 	}
 
 
 	@Override
-	public PumpStatusResponse getStatus(Zone zone) {
-		return locks.run(zone.getId(), () -> readStatus(zone, deviceFor(zone)));
-	}
-
-	private PumpStatusResponse readStatus(Zone zone, Device target) {
-		Esp32Result result = client.getStatus(target);
-		ActiveRunResponse active = logRepository.findFirstByZoneIdAndStatus(zone.getId(), WateringStatus.RUNNING)
+	public PumpStatusResponse getStatus() {
+		Esp32Result result = client.getStatus();
+		ActiveRunResponse active = logRepository.findFirstByStatus(WateringStatus.RUNNING)
 				.map(this::toActive)
 				.orElse(null);
 
@@ -98,7 +78,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 					true, device.pump(), device.waterAvailable(), device.mode(), active, null);
 		}
 
-		Boolean waterFromDb = sensorReadingRepository.findTopByDeviceIdOrderByRecordedAtDescEntryIdDesc(target.getId())
+		Boolean waterFromDb = sensorReadingRepository.findTopByOrderByRecordedAtDesc()
 				.map(SensorReading::getWaterStatus)
 				.map(status -> status.intValue() == 1)
 				.orElse(null);
@@ -106,34 +86,36 @@ public class PumpControlServiceImpl implements PumpControlService {
 	}
 
 	@Override
-	public PumpStatusResponse startManual(Zone zone, Integer durationSeconds) {
+	public PumpStatusResponse startManual(Integer durationSeconds) {
 		if (durationSeconds != null && (durationSeconds < 1 || durationSeconds > props.maxRunSeconds())) {
 			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DURATION",
 					"durationSeconds phải từ 1 đến " + props.maxRunSeconds()
 							+ " giây (bỏ trống để bật đến khi bấm tắt).");
 		}
 
-		return locks.run(zone.getId(), () -> {
-			Device target = deviceFor(zone);
-			StartAttempt attempt = attemptStart(zone, target, WateringSource.MANUAL, null, durationSeconds);
+		lock.lock();
+		try {
+			StartAttempt attempt = attemptStart(WateringSource.MANUAL, null, durationSeconds);
 			if (!attempt.started()) {
 				throw new ApiException(attempt.status(), attempt.code(), attempt.message());
 			}
-			return readStatus(zone, target);
-		});
+		} finally {
+			lock.unlock();
+		}
+		return getStatus();
 	}
 
 	@Override
-	public PumpStatusResponse stopManual(Zone zone) {
-		return locks.run(zone.getId(), () -> {
-			Device target = deviceFor(zone);
-			Optional<WateringLog> running = logRepository.findFirstByZoneIdAndStatus(zone.getId(), WateringStatus.RUNNING);
+	public PumpStatusResponse stopManual() {
+		lock.lock();
+		try {
+			Optional<WateringLog> running = logRepository.findFirstByStatus(WateringStatus.RUNNING);
 
 			String modeBefore;
 			if (running.isPresent()) {
 				modeBefore = running.get().getRestoreMode();
 			} else {
-				Esp32Result status = client.getStatus(target);
+				Esp32Result status = client.getStatus();
 				if (!status.accepted()) {
 					throw toApiException(classify(status));
 				}
@@ -141,161 +123,166 @@ public class PumpControlServiceImpl implements PumpControlService {
 			}
 
 			Instant stopRequestedAt = clock.instant();
-			Esp32Result off = client.turnOff(target);
+			Esp32Result off = client.turnOff();
 			if (!off.accepted()) {
 				throw toApiException(classify(off));
 			}
 
 			running.ifPresent(run -> finishRun(run, StopReason.MANUAL_STOP, stopRequestedAt, null));
-			restoreMode(zone, target, modeBefore);
-			return readStatus(zone, target);
-		});
+			restoreMode(modeBefore);
+		} finally {
+			lock.unlock();
+		}
+		return getStatus();
 	}
 
 	@Override
-	public PumpStatusResponse setAutomatic(Zone zone) {
-		return locks.run(zone.getId(), () -> {
-			Device target = deviceFor(zone);
-			if (logRepository.existsByZoneIdAndStatus(zone.getId(), WateringStatus.RUNNING)) {
+	public PumpStatusResponse setAutomatic() {
+		lock.lock();
+		try {
+			if (logRepository.existsByStatus(WateringStatus.RUNNING)) {
 				throw new ApiException(HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
 						"Đang có lượt tưới, hãy tắt bơm trước khi chuyển sang chế độ tự động.");
 			}
-			Esp32Result result = client.setAutomatic(target);
+			Esp32Result result = client.setAutomatic();
 			if (!result.accepted()) {
 				throw toApiException(classify(result));
 			}
-			return readStatus(zone, target);
-		});
+		} finally {
+			lock.unlock();
+		}
+		return getStatus();
 	}
 
 
 	@Override
 	public void startScheduled(WateringSchedule schedule) {
 		int duration = Math.min(schedule.getDurationSeconds(), props.maxRunSeconds());
-		locks.run(schedule.getZoneId(), () -> zones.findById(schedule.getZoneId()).ifPresent(zone -> {
-			StartAttempt attempt = attemptStart(zone, deviceFor(zone), WateringSource.SCHEDULE, schedule.getId(), duration);
+		lock.lock();
+		try {
+			StartAttempt attempt = attemptStart(WateringSource.SCHEDULE, schedule.getId(), duration);
 			if (attempt.started()) {
 				log.info("Scheduled watering #{} started for {}s", schedule.getId(), duration);
 			}
-		}));
+		} catch (RuntimeException e) {
+			log.error("Scheduled watering #{} failed unexpectedly", schedule.getId(), e);
+		} finally {
+			lock.unlock();
+		}
 	}
 
 	@Override
 	public void recordScheduleSkipped(WateringSchedule schedule, String reason) {
-		locks.run(schedule.getZoneId(), () -> {
-			if (zones.existsById(schedule.getZoneId())) {
-				logRepository.save(WateringLog.rejected(
-						schedule.getZoneId(), WateringSource.SCHEDULE, schedule.getId(), schedule.getDurationSeconds(),
-						clock.instant(), WateringStatus.SKIPPED, reason));
-				log.info("Scheduled watering #{} skipped: {}", schedule.getId(), reason);
-			}
-		});
+		logRepository.save(WateringLog.rejected(
+				WateringSource.SCHEDULE, schedule.getId(), schedule.getDurationSeconds(),
+				clock.instant(), WateringStatus.SKIPPED, reason));
+		log.info("Scheduled watering #{} skipped: {}", schedule.getId(), reason);
 	}
 
 	@Override
 	public void monitorActiveRun() {
-		for (WateringLog active : logRepository.findAllByStatus(WateringStatus.RUNNING)) {
-			Long zoneId = active.getZoneId();
-			jobs.submit(zoneId, ZoneJobExecutor.Job.MONITOR, () -> locks.run(zoneId, () ->
-					zones.findById(zoneId).ifPresent(zone ->
-							logRepository.findFirstByZoneIdAndStatus(zoneId, WateringStatus.RUNNING)
-									.ifPresent(run -> checkRun(zone, deviceFor(zone), run)))));
+		if (!logRepository.existsByStatus(WateringStatus.RUNNING)) {
+			return;
+		}
+		lock.lock();
+		try {
+			logRepository.findFirstByStatus(WateringStatus.RUNNING).ifPresent(this::checkRun);
+		} finally {
+			lock.unlock();
 		}
 	}
 
 
-	private StartAttempt attemptStart(Zone zone, Device target, WateringSource source, Long scheduleId, Integer duration) {
+	private StartAttempt attemptStart(WateringSource source, Long scheduleId, Integer duration) {
 		Instant now = clock.instant();
 
-		if (logRepository.existsByZoneIdAndStatus(zone.getId(), WateringStatus.RUNNING)) {
-			return recordRejection(zone, source, scheduleId, duration, now, new Rejection(
+		if (logRepository.existsByStatus(WateringStatus.RUNNING)) {
+			return recordRejection(source, scheduleId, duration, now, new Rejection(
 					HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
 					"Đang có một lượt tưới khác, hãy tắt hoặc đợi lượt đó kết thúc.", WateringStatus.SKIPPED));
 		}
 
-		Esp32Result status = client.getStatus(target);
+		Esp32Result status = client.getStatus();
 		if (!status.accepted()) {
-			return recordRejection(zone, source, scheduleId, duration, now, startRejection(source, status));
+			return recordRejection(source, scheduleId, duration, now, classify(status));
 		}
 		Esp32PumpStatusDto device = status.body();
 
 		if (Boolean.TRUE.equals(device.pump())) {
-			return recordRejection(zone, source, scheduleId, duration, now, new Rejection(
+			return recordRejection(source, scheduleId, duration, now, new Rejection(
 					HttpStatus.CONFLICT, "PUMP_ALREADY_RUNNING",
 					"Bơm đang chạy (tự động theo độ ẩm đất hoặc được bật từ bên ngoài hệ thống).",
 					WateringStatus.SKIPPED));
 		}
 		if (Boolean.FALSE.equals(device.waterAvailable())) {
-			notificationService.notifyWaterEmpty(zone);
-			return recordRejection(zone, source, scheduleId, duration, now, new Rejection(
+			notificationService.notifyWaterEmpty();
+			return recordRejection(source, scheduleId, duration, now, new Rejection(
 					HttpStatus.CONFLICT, "WATER_EMPTY", WATER_EMPTY_MESSAGE, WateringStatus.SKIPPED));
 		}
 
 		String modeBefore = device.mode();
 		WateringLog run;
 		try {
-			run = transactions.execute(transaction -> {
-				access.lockOwnedZone(zone.getId(), zone.getOwnerId());
-				return logRepository.saveAndFlush(
-						WateringLog.running(zone.getId(), source, scheduleId, duration, now, modeBefore));
-			});
+			run = logRepository.saveAndFlush(
+					WateringLog.running(source, scheduleId, duration, now, modeBefore));
 		} catch (DataIntegrityViolationException e) {
-			return recordRejection(zone, source, scheduleId, duration, now, new Rejection(
+			return recordRejection(source, scheduleId, duration, now, new Rejection(
 					HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
 					"Đang có một lượt tưới khác, hãy tắt hoặc đợi lượt đó kết thúc.", WateringStatus.SKIPPED));
 		}
 
-		Esp32Result on = client.turnOn(target);
+		Esp32Result on = client.turnOn();
 		if (on.accepted()) {
 			log.info("Pump on ({}), requested={}s, previous mode={}", source, duration, modeBefore);
 			return StartAttempt.ok();
 		}
 
-		Rejection rejection = startRejection(source, on);
+		Rejection rejection = classify(on);
 		if ("WATER_EMPTY".equals(rejection.code())) {
-			notificationService.notifyWaterEmpty(zone);
+			notificationService.notifyWaterEmpty();
 		}
 		run.reject(rejection.logStatus(), rejection.message(), clock.instant());
 		logRepository.save(run);
-		notifyIfScheduleMissed(zone, source, scheduleId, rejection);
 		log.warn("Pump on ({}) rejected: {} - {}", source, rejection.code(), rejection.message());
 		if (on.reachable()) {
-			restoreMode(zone, target, modeBefore);
+			restoreMode(modeBefore);
 		}
 		return StartAttempt.rejected(rejection);
 	}
 
-	private StartAttempt recordRejection(Zone zone, WateringSource source, Long scheduleId, Integer duration,
+	private StartAttempt recordRejection(WateringSource source, Long scheduleId, Integer duration,
 			Instant now, Rejection rejection) {
 		logRepository.save(WateringLog.rejected(
-				zone.getId(), source, scheduleId, duration, now, rejection.logStatus(), rejection.message()));
-		notifyIfScheduleMissed(zone, source, scheduleId, rejection);
+				source, scheduleId, duration, now, rejection.logStatus(), rejection.message()));
 		log.warn("Watering ({}) not started: {} - {}", source, rejection.code(), rejection.message());
 		return StartAttempt.rejected(rejection);
 	}
 
 
-	private void checkRun(Zone zone, Device target, WateringLog run) {
+	private void checkRun(WateringLog run) {
 		Instant now = clock.instant();
-		PollState previous = polls.compute(zone.getId(), (id, state) ->
-				state == null || !run.getId().equals(state.runId()) ? new PollState(run.getId(), now) : state);
+
+		if (!run.getId().equals(polledRunId)) {
+			polledRunId = run.getId();
+			lastPollAt = now;
+		}
 
 		Instant deadline = deadline(run);
 		if (!now.isBefore(deadline)) {
 			Integer requested = run.getRequestedDurationSeconds();
 			boolean byDuration = requested != null && requested <= props.maxRunSeconds();
-			stopRun(zone, target, run, byDuration ? StopReason.DURATION_REACHED : StopReason.MAX_RUN_TIME, deadline);
+			stopRun(run, byDuration ? StopReason.DURATION_REACHED : StopReason.MAX_RUN_TIME, deadline);
 			return;
 		}
 
-		if (Duration.between(previous.polledAt(), now).toSeconds() < props.statusPollSeconds()) {
+		if (Duration.between(lastPollAt, now).toSeconds() < props.statusPollSeconds()) {
 			return;
 		}
-		polls.put(zone.getId(), new PollState(run.getId(), now));
+		lastPollAt = now;
 
-		Esp32Result status = client.getStatus(target);
+		Esp32Result status = client.getStatus();
 		if (!status.accepted()) {
-			checkWaterFromDatabase(zone, target, run, now);
+			checkWaterFromDatabase(run, now);
 			return;
 		}
 
@@ -321,36 +308,36 @@ public class PumpControlServiceImpl implements PumpControlService {
 			}
 			finishRun(run, reason, now, message);
 			if (waterEmpty) {
-				notificationService.notifyWaterEmpty(zone);
+				notificationService.notifyWaterEmpty();
 			}
-			restoreMode(zone, target, run.getRestoreMode());
+			restoreMode(run.getRestoreMode());
 			return;
 		}
 
 		if (waterEmpty) {
-			stopRun(zone, target, run, StopReason.WATER_EMPTY, now);
+			stopRun(run, StopReason.WATER_EMPTY, now);
 		}
 	}
 
-	private void checkWaterFromDatabase(Zone zone, Device target, WateringLog run, Instant now) {
-		sensorReadingRepository.findTopByDeviceIdOrderByRecordedAtDescEntryIdDesc(target.getId()).ifPresent(reading -> {
+	private void checkWaterFromDatabase(WateringLog run, Instant now) {
+		sensorReadingRepository.findTopByOrderByRecordedAtDesc().ifPresent(reading -> {
 			Short water = reading.getWaterStatus();
 			if (water != null && water.intValue() == 0
 					&& reading.getRecordedAt().isAfter(run.getStartedAt())) {
 				log.warn("Cloud telemetry reports empty water tank during run #{}", run.getId());
-				stopRun(zone, target, run, StopReason.WATER_EMPTY, now);
+				stopRun(run, StopReason.WATER_EMPTY, now);
 			}
 		});
 	}
 
-	private void stopRun(Zone zone, Device target, WateringLog run, StopReason reason, Instant endedAt) {
-		Esp32Result off = client.turnOff(target);
+	private void stopRun(WateringLog run, StopReason reason, Instant endedAt) {
+		Esp32Result off = client.turnOff();
 		if (off.accepted()) {
 			finishRun(run, reason, endedAt, reason == StopReason.WATER_EMPTY ? WATER_EMPTY_MESSAGE : null);
 			if (reason == StopReason.WATER_EMPTY) {
-				notificationService.notifyWaterEmpty(zone);
+				notificationService.notifyWaterEmpty();
 			}
-			restoreMode(zone, target, run.getRestoreMode());
+			restoreMode(run.getRestoreMode());
 			return;
 		}
 
@@ -359,7 +346,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 		if (overdueSeconds >= props.stopGraceSeconds()) {
 			String message = "Không gọi được lệnh tắt tới ESP32; bơm sẽ tự dừng theo giới hạn của firmware.";
 			finishRun(run, StopReason.DEVICE_UNREACHABLE, clock.instant(), message);
-			notificationService.notifyDeviceError(zone,
+			notificationService.notifyDeviceError(
 					"Không kết nối được ESP32 để tắt bơm. Hãy kiểm tra thiết bị.");
 		}
 	}
@@ -367,19 +354,18 @@ public class PumpControlServiceImpl implements PumpControlService {
 	private void finishRun(WateringLog run, StopReason reason, Instant endedAt, String message) {
 		run.finish(reason, endedAt, message);
 		logRepository.save(run);
-		polls.remove(run.getZoneId());
 		log.info("Run #{} finished: reason={}, actual={}s",
 				run.getId(), reason, run.getActualDurationSeconds());
 	}
 
-	private void restoreMode(Zone zone, Device target, String modeBefore) {
+	private void restoreMode(String modeBefore) {
 		if (!MODE_AUTOMATIC.equals(modeBefore)) {
 			return;
 		}
-		Esp32Result result = client.setAutomatic(target);
+		Esp32Result result = client.setAutomatic();
 		if (!result.accepted()) {
 			log.warn("Cannot restore automatic mode: {}", result.deviceMessage());
-			notificationService.notifyDeviceError(zone,
+			notificationService.notifyDeviceError(
 					"Không thể trả ESP32 về chế độ tự động. Hãy bấm nút chế độ tự động.");
 		}
 	}
@@ -405,27 +391,6 @@ public class PumpControlServiceImpl implements PumpControlService {
 				autoStopAt,
 				remaining);
 	}
-
-	private Device deviceFor(Zone zone) {
-		access.requireOwnedZone(zone.getId(), zone.getOwnerId());
-		return access.requireOwnedDevice(zone.getDeviceId(), zone.getOwnerId());
-	}
-
-	private void notifyIfScheduleMissed(Zone zone, WateringSource source, Long scheduleId, Rejection rejection) {
-		if (source == WateringSource.SCHEDULE && "DEVICE_UNREACHABLE".equals(rejection.code())) {
-			notificationService.notifyScheduleMissed(zone, scheduleId);
-		}
-	}
-
-	private Rejection startRejection(WateringSource source, Esp32Result result) {
-		Rejection rejection = classify(result);
-		if (source == WateringSource.SCHEDULE && !result.reachable()) {
-			return new Rejection(rejection.http(), rejection.code(), rejection.message(), WateringStatus.SKIPPED);
-		}
-		return rejection;
-	}
-
-	private record PollState(Long runId, Instant polledAt) {}
 
 	private Rejection classify(Esp32Result result) {
 		if (!result.reachable()) {

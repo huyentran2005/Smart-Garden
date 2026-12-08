@@ -18,8 +18,8 @@ public class SensorReadingServiceImpl implements SensorReadingService {
 	}
 
 	@Override
-	public Optional<LatestSensorReadingResponse> findLatestReading(Long deviceId) {
-		return sensorReadingRepository.findTopByDeviceIdOrderByRecordedAtDescEntryIdDesc(deviceId)
+	public Optional<LatestSensorReadingResponse> findLatestReading() {
+		return sensorReadingRepository.findTopByOrderByRecordedAtDesc()
 				.map(this::toResponse);
 	}
 

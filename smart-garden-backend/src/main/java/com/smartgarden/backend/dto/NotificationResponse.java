@@ -6,7 +6,6 @@ import java.time.Instant;
 
 public record NotificationResponse(
 		Long id,
-		Long zoneId,
 		NotificationType type,
 		String message,
 		Instant createdAt,
