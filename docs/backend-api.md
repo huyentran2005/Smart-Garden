@@ -1,5 +1,16 @@
 # API backend cho dashboard
 
+Tài liệu mô tả các API trong source backend hiện tại và chỉ rõ phần cần
+chuyển đổi sang firmware MQTT. **Backend vẫn dùng HTTP để điều khiển ESP32
+trong khi firmware đã bỏ API HTTP bơm**; việc cập nhật tài liệu không đồng
+nghĩa backend đã hỗ trợ MQTT commands/ACK/status hay WebSocket.
+
+Tài liệu liên quan:
+
+- [wifi-setup.md](wifi-setup.md): user cấu hình Wi-Fi và Device ID trên ESP32.
+- [mqtt-control.md](mqtt-control.md): hợp đồng MQTT firmware đã triển khai.
+- [multi-device.md](multi-device.md): hướng dẫn phía backend triển khai nhiều thiết bị.
+
 Base URL mặc định là `http://localhost:8081`. Gửi `Content-Type: application/json` khi request có JSON body.
 Các thời điểm như `startedAt` và `recordedAt` dùng ISO 8601 UTC. Tham số ngày dùng `yyyy-MM-dd`.
 Lịch tưới và thống kê dùng `APP_TIMEZONE`, mặc định `Asia/Ho_Chi_Minh`. Ngày dự báo dùng `WEATHER_TIMEZONE`.
@@ -12,50 +23,87 @@ Lỗi nghiệp vụ dùng `application/problem+json` và có trường `code`.
 
 Frontend có thể hiển thị `detail` và xử lý theo `code` khi trường này có mặt. Tham số không hợp lệ hoặc JSON sai cú pháp trả `400` và có thể thiếu `code`. Phản hồi `204` có body rỗng.
 
-## 1. Điều khiển bơm — `/api/pump`
+## 1. Điều khiển bơm: hiện trạng và chuyển sang MQTT
 
-| Method | Đường dẫn | Mô tả |
+### 1.1. API còn trong source backend hiện tại
+
+| Method | Đường dẫn | Ý nghĩa ở backend cũ |
 | --- | --- | --- |
-| GET | `/api/pump/status` | Trạng thái bơm đọc trực tiếp từ ESP32 + lượt tưới đang chạy |
-| POST | `/api/pump/on` | Bật bơm. Gửi `{"durationSeconds": 60}` để chạy theo thời lượng. Body trống hoặc `durationSeconds: null` để bật đến khi bấm tắt, tối đa bằng giới hạn cấu hình. |
-| POST | `/api/pump/off` | Tắt bơm (cả lượt đang chạy theo thời lượng hoặc theo lịch) |
-| POST | `/api/pump/auto` | Trả ESP32 về chế độ tự động theo độ ẩm đất. Trả `409 RUN_IN_PROGRESS` nếu backend còn ghi nhận lượt đang chạy. |
+| GET | `/api/pump/status` | Đọc trạng thái qua HTTP từ một ESP32 và trả lượt tưới đang chạy. |
+| POST | `/api/pump/on` | Bật bơm; body có thể là `{"durationSeconds":60}`. |
+| POST | `/api/pump/off` | Tắt bơm theo logic lượt tưới của backend cũ. |
+| POST | `/api/pump/auto` | Yêu cầu chuyển ESP32 về automatic. |
 
-`durationSeconds` hợp lệ từ 1 đến `PUMP_MAX_RUN_SECONDS` (mặc định 900 = 15 phút). "Bật đến khi bấm tắt"
-vẫn bị chặn ở mức trần này để bơm không chạy vô hạn.
+Các route trên vẫn tồn tại trong `PumpController`, nhưng
+`Esp32PumpClient` còn gọi HTTP trực tiếp tới ESP32. Firmware hiện tại đã
+xóa các route HTTP bơm trên thiết bị, nên **API backend này chưa điều khiển
+được firmware MQTT mới**. Đổi `ESP32_BASE_URL` hay API key không khắc phục
+được khác biệt giao thức.
 
-Các request thành công trả `200` cùng trạng thái bơm. `/off` và `/auto` dùng body rỗng.
+Không coi response đồng bộ `200` hoặc `deviceReachable` của thiết kế cũ là
+hợp đồng hoàn chỉnh cho luồng MQTT. Source backend cần được chuyển đổi như
+[hướng dẫn tích hợp nhiều thiết bị](multi-device.md#11-những-điểm-backend-hiện-tại-phải-sửa).
+
+### 1.2. API đề xuất sau khi backend hỗ trợ MQTT
+
+Các endpoint sau **chưa có trong source backend hiện tại**:
+
+| Method | Đường dẫn | Xử lý backend cần triển khai |
+| --- | --- | --- |
+| GET | `/api/devices/{deviceId}/pump/status` | Đọc snapshot nhận từ topic `status`, kèm online/freshness. |
+| POST | `/api/devices/{deviceId}/pump/on` | Tạo lệnh `pump_on`, gửi durationSeconds xuống ESP32. |
+| POST | `/api/devices/{deviceId}/pump/off` | Tạo lệnh `pump_off`. |
+| POST | `/api/devices/{deviceId}/pump/auto` | Tạo lệnh `pump_auto`. |
+| GET | `/api/devices/{deviceId}/commands/{commandId}` | Tra trạng thái và kết quả của lệnh đã gửi. |
+
+Luồng điều khiển:
+
+```text
+App/Web → HTTP API backend → smartgarden/{deviceId}/commands → ESP32
+App/Web ← WebSocket backend ← smartgarden/{deviceId}/acks, status ← ESP32
+```
+
+Backend kiểm tra quyền user trên thiết bị, tạo commandId, lưu lệnh trước
+khi publish, đặt expiresAt rồi gửi MQTT QoS 1, retain=false. API nhận lệnh
+nên trả `202 Accepted` kèm commandId, ví dụ:
 
 ```json
 {
-  "deviceReachable": true,
-  "pumpRunning": true,
-  "waterAvailable": true,
-  "mode": "manual_on",
-  "activeRun": {
-    "id": 12, "source": "MANUAL", "startedAt": "2026-11-26T01:00:00Z",
-    "requestedDurationSeconds": 60, "untilStopped": false,
-    "autoStopAt": "2026-11-26T01:01:00Z", "remainingSeconds": 42
-  },
-  "message": null
+  "deviceId": "vuon-01",
+  "commandId": "a47f1f92-31c3-4f96-8e2a-f2c784fd70bb",
+  "status": "PENDING"
 }
 ```
 
-- `activeRun = null` khi backend không có lượt tưới nào đang chạy.
-- `untilStopped = true`: `requestedDurationSeconds = null`, `autoStopAt` là mức trần an toàn.
-- `deviceReachable = false` khi không lấy được trạng thái hợp lệ từ ESP32. `pumpRunning` và `mode` là `null`. `waterAvailable` lấy từ mẫu cảm biến mới nhất nếu có `waterStatus`, hoặc trả `null`.
+Đây là response **đề xuất của backend**, không phải payload ESP32 gửi.
+`202` chỉ xác nhận tiếp nhận yêu cầu. App/web chỉ báo đã thực hiện khi có
+ACK hợp lệ; không nhận ACK là chưa xác định kết quả, không phải chắc chắn
+bơm chưa chạy. Retry có giới hạn bằng cùng commandId và cùng payload.
 
-**Chế độ ESP32.** Khi kết thúc một lượt tưới do backend điều khiển, backend yêu cầu ESP32 khôi phục chế độ `automatic` nếu đó là chế độ trước khi tưới. Lệnh `/off` cũng khôi phục chế độ tự động nếu bơm vốn đang ở chế độ đó.
+Các quy tắc firmware ảnh hưởng trực tiếp tới API:
 
-Thời lượng vượt giới hạn trả `400 INVALID_DURATION`. Các mã `RUN_IN_PROGRESS`, `PUMP_ALREADY_RUNNING`, `WATER_EMPTY`, `COOLING_DOWN` và `DEVICE_REJECTED` trả `409`. Các mã `DEVICE_UNREACHABLE`, `DEVICE_UNAUTHORIZED` và `DEVICE_ERROR` trả `502`.
+- `pump_on`: duration là số nguyên 1–900 giây, thiếu/null mặc định 900.
+  ESP32 tự dừng theo thời lượng; backend phải gửi duration xuống thiết bị.
+- `pump_on` và `pump_auto` bắt buộc có expiresAt. Dùng Unix seconds hoặc
+  UTC `YYYY-MM-DDTHH:mm:ssZ`, không gửi timestamp milliseconds/phần lẻ giây.
+- `pump_off` giữ mode `manual_off`; nếu cần automatic, backend phải gửi
+  một lệnh `pump_auto` riêng, không giả định firmware tự khôi phục.
+- Giữ giới hạn 15 phút, nghỉ 60 giây, chặn hết nước. Điều kiện bơm trả qua
+  ACK bằng code, không còn là HTTP status từ ESP32.
+- Status vẫn được gửi khi DHT/BH1750 lỗi. Không dùng telemetry làm trạng
+  thái tức thời vì mẫu cũ có thể được gửi bù khi mạng trở lại.
 
-**Hết nước**
+Chi tiết payload, mã ACK, lịch sử 16 lệnh và Last Will nằm trong
+[mqtt-control.md](mqtt-control.md). Device ID, tương quan ACK, database,
+phân quyền và WebSocket nằm trong [multi-device.md](multi-device.md).
 
-- Khi bể đã cạn, ESP32 chặn bật bơm. Lệnh bật tay qua backend trả `409 WATER_EMPTY`. Lượt bật tay hoặc theo lịch bị từ chối vì hết nước được ghi `SKIPPED` và có thông báo `WATER_EMPTY`.
-- Khi bể cạn giữa lúc tưới, ESP32 tự ngắt sau khi tín hiệu phao ổn định khoảng 1 giây. Nếu backend phát hiện bể cạn khi theo dõi lượt, backend đóng lượt với `status: FINISHED`, `stopReason: WATER_EMPTY` và tạo thông báo.
-- Backend đọc trạng thái ESP32 khi đủ khoảng `PUMP_STATUS_POLL_SECONDS` (mặc định 5 giây) giữa các lần đọc. Nếu không đọc được, backend kiểm tra mẫu telemetry MQTT mới nhất có thời điểm sau khi lượt bắt đầu. Phao nước tiếp tục hoạt động ngay cả khi backend mất kết nối.
 
 ## 2. Lịch tưới — `/api/schedules`
+
+Các API quản lý lịch dưới đây vẫn mô tả source backend hiện tại. Phần job
+thực thi lịch đang phụ thuộc điều khiển HTTP cũ; cần chuyển sang MQTT và
+gắn deviceId trước khi chạy lịch với firmware mới. Chưa có API lịch theo
+thiết bị chỉ nhờ thay đổi firmware.
 
 Lịch lặp hằng tuần. Mỗi bản ghi là một khung giờ của một ngày. `dayOfWeek` là 1 cho thứ Hai đến 7 cho Chủ nhật. Một ngày có thể có nhiều khung giờ. `startTime` dùng giờ địa phương của vườn và được lưu đến phút.
 
@@ -74,7 +122,7 @@ Lịch lặp hằng tuần. Mỗi bản ghi là một khung giờ của một ng
 
 Tạo lịch mặc định `enabled: true`. Cập nhật bằng `PUT` cần gửi đủ bốn trường trong ví dụ. Một lịch trả về gồm `id`, `dayOfWeek`, `startTime`, `durationSeconds`, `enabled` và mảng `skippedDates`. ID lịch không tồn tại trả `404 SCHEDULE_NOT_FOUND`.
 
-Bật tất cả sẽ bật cả những lịch đã tắt riêng trước đó. Tắt hoặc xóa lịch ngăn các lượt mới được job nhận xử lý. Nếu job đã nhận lượt trước khi tắt hoặc xóa, lượt đó vẫn có thể tiếp tục. Dùng `POST /api/pump/off` để dừng bơm đang chạy.
+Bật tất cả sẽ bật cả những lịch đã tắt riêng trước đó. Tắt hoặc xóa lịch ngăn các lượt mới được job nhận xử lý. Nếu job đã nhận lượt trước khi tắt hoặc xóa, lượt đó vẫn có thể tiếp tục. Với firmware MQTT, thao tác dừng phải gửi `pump_off` tới đúng thiết bị qua backend đã chuyển đổi; route `/api/pump/off` hiện tại chưa thực hiện được luồng đó.
 
 Sau khi áp dụng migration `03`, xóa một lịch hoặc xóa toàn bộ đều giữ nguyên lịch sử tưới, kể cả `scheduleId` đã ghi.
 
@@ -149,7 +197,12 @@ Mặc định trả lượt `RUNNING` và `FINISHED` có thời điểm bắt đ
 Nguồn dữ liệu của từng lượt
 
 - `SCHEDULE` và `MANUAL` lấy từ `watering_log`, với `estimated: false`. Thời lượng tính theo mốc bắt đầu và kết thúc mà backend ghi nhận. Nếu firmware tự ngắt trước, mốc kết thúc có thể muộn hơn thời điểm ngắt thực tế.
-- `AUTO` suy ra từ chuỗi mẫu `pump_status` bật không trùng với lượt đã ghi trong `watering_log`. Nhóm này có thể gồm cả lượt bật trực tiếp qua API ESP32. Thời lượng là ước lượng (`estimated: true`). Lượt rất ngắn có thể rơi giữa hai lần lấy mẫu và không xuất hiện.
+- `AUTO` trong backend hiện tại được suy ra từ chuỗi mẫu `pump_status` bật không trùng với lượt đã ghi trong `watering_log`. Không có nghĩa mọi lượt này đều do rule tự động: dữ liệu legacy có thể gồm lệnh HTTP trực tiếp, còn khi tích hợp MQTT cần tương quan với command và status. Thời lượng là ước lượng (`estimated: true`). Lượt rất ngắn có thể rơi giữa hai lần lấy mẫu và không xuất hiện.
+
+Firmware hiện chưa gửi thời điểm lấy mẫu; telemetry ngoại tuyến được gửi bù.
+Vì vậy thống kê suy ra từ thời điểm backend nhận mẫu có thể lệch thời gian
+thực tế. Khi chuyển sang nhiều thiết bị, mọi truy vấn phải lọc deviceId và
+phân biệt received time với measured time, xem [multi-device.md](multi-device.md).
 
 ## 4. Thời tiết — `GET /api/weather/forecast?hours=24`
 
@@ -198,10 +251,15 @@ Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, tr�
 
 `pumpStatus` là 1 khi bơm đang chạy và 0 khi đã tắt. `waterStatus` lấy từ telemetry MQTT, với 1 là còn nước, 0 là hết nước và `null` là thiếu dữ liệu. Backend lưu mẫu ngay khi nhận message từ topic MQTT. Các giá trị `waterStatus` còn thiếu ở bản ghi cũ được giữ nguyên.
 
+Endpoint hiện tại lấy mẫu mới nhất toàn hệ thống, chưa tách theo deviceId.
+Không dùng nó để hiển thị dữ liệu của thiết bị được chọn khi có nhiều ESP32.
+Trường `recordedAt` hiện là giờ backend nhận/lưu mẫu, không phải giờ đo do
+ESP32 cung cấp. API theo thiết bị được đề xuất trong [multi-device.md](multi-device.md).
+
 ## Triển khai
 
 1. Chuẩn bị Java 21 và Docker Compose. Dùng [`.env.example`](../.env.example) làm mẫu rồi xuất các biến vào môi trường của terminal. Với Bash, khai báo bằng `export` trong `env.sh`, đặt giá trị chứa khoảng trắng trong dấu nháy, rồi chạy `source ./env.sh` từ thư mục gốc. Xuất cả nhóm `SPRING_DATASOURCE_*` để backend kết nối PostgreSQL và cấu hình `MQTT_HOST`, `MQTT_PORT`, `MQTT_TOPIC` cho HiveMQ.
-2. Đặt `ESP32_BASE_URL` thành địa chỉ thật của ESP32 mà backend có thể truy cập. `http://192.168.1.100` là giá trị mẫu. Nếu firmware đặt `PUMP_API_KEY`, đặt `ESP32_API_KEY` cùng giá trị để backend gửi header `X-API-Key` đến ESP32. Giới hạn và thời gian nghỉ của backend phải khớp firmware. Mặc định là 900 giây chạy tối đa và 60 giây nghỉ. [Cấu hình firmware](../include/config.h) · [API ESP32](pump-api.md)
+2. Với firmware mới, backend và ESP32 phải dùng cùng broker truy cập được từ hai phía. Subscriber/publisher MQTT cần được triển khai theo [mqtt-control.md](mqtt-control.md); giới hạn phải khớp [config.h](../include/config.h): tối đa 900 giây, nghỉ 60 giây. `ESP32_BASE_URL` và `ESP32_API_KEY` chỉ còn thuộc client HTTP legacy trong source backend, không phải cấu hình để điều khiển firmware mới. Backend hiện chỉ nhận telemetry; các subscription ACK/status, publisher commands và cấu hình đi kèm cần bổ sung theo [multi-device.md](multi-device.md).
 3. Khởi động PostgreSQL từ thư mục gốc bằng `docker compose up -d postgres`. Database mới tự chạy `01`, `02` và `03`. Với database đã có, chạy `02` nếu chưa áp dụng, rồi chạy `03` **trước khi sử dụng API xóa lịch**. Ví dụ dưới đây dùng user và database `smartgarden` từ file mẫu. Các file SQL đã được Compose gắn vào container.
 
    ```bash
@@ -210,4 +268,5 @@ Trả mẫu mới nhất đã lưu trong PostgreSQL. Nếu chưa có mẫu, tr�
    ```
 
    `03` giữ `scheduleId` cho các lần xóa từ lúc áp dụng migration. Các ID đã thành `null` do xóa trước đó cần dữ liệu gốc để khôi phục. [Migration 03](../db/init/03-preserve-watering-history.sql)
-4. Vào `smart-garden-backend` và chạy `bash ./mvnw spring-boot:run` trên Bash hoặc `.\mvnw.cmd spring-boot:run` trên PowerShell. Backend kiểm tra schema khi khởi động. Kiểm tra triển khai bằng `GET /api/schedules`, `GET /api/pump/status` và `GET /api/sensor-readings/latest`. `deviceReachable: true` xác nhận backend đọc được trạng thái ESP32.
+4. Vào `smart-garden-backend` và chạy `bash ./mvnw spring-boot:run` trên Bash hoặc `.\mvnw.cmd spring-boot:run` trên PowerShell. Backend kiểm tra schema khi khởi động. Có thể kiểm tra API database bằng `GET /api/schedules` và `GET /api/sensor-readings/latest` (404 nếu chưa có mẫu). Backend khởi động được hoặc nhận telemetry không chứng minh điều khiển MQTT đã hoạt động; `/api/pump/status` legacy không đọc được trạng thái firmware mới qua HTTP.
+5. Sau khi triển khai MQTT/nhiều thiết bị, nghiệm thu bằng cách gửi command, nhận ACK đúng `(deviceId, commandId)`, theo dõi status và kiểm tra cách ly dữ liệu giữa hai ESP32. Các migration `01`–`03` hiện tại chưa tạo mô hình multi-device; cần migration mới, không sửa trực tiếp schema của database đang có bằng hướng dẫn mẫu. Xem danh sách bước nghiệm thu trong [multi-device.md](multi-device.md#13-thứ-tự-triển-khai-và-nghiệm-thu-backend).
