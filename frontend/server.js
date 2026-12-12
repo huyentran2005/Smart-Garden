@@ -13,13 +13,44 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
 };
-const ROUTES = {
-  'GET /api/sensor-readings/latest': 'backend',
-  'GET /api/pump': 'esp32',
-  'POST /api/pump/on': 'esp32',
-  'POST /api/pump/off': 'esp32',
-  'POST /api/pump/auto': 'esp32',
-};
+// Chỉ chuyển tiếp đúng các API trong docs/backend-api.md.
+export const ROUTES = [
+  'GET /api/sensor-readings/latest',
+  'GET /api/pump/status',
+  'POST /api/pump/on',
+  'POST /api/pump/off',
+  'POST /api/pump/auto',
+  'GET /api/schedules',
+  'POST /api/schedules',
+  'DELETE /api/schedules',
+  'GET /api/schedules/next',
+  'POST /api/schedules/next/skip',
+  'PATCH /api/schedules/enabled',
+  'PUT /api/schedules/{id}',
+  'DELETE /api/schedules/{id}',
+  'PATCH /api/schedules/{id}/enabled',
+  'DELETE /api/schedules/{id}/skip',
+  'GET /api/statistics/sensors',
+  'GET /api/statistics/watering',
+  'GET /api/statistics/watering/runs',
+  'GET /api/weather/forecast',
+  'GET /api/notifications',
+  'POST /api/notifications/{id}/read',
+  'POST /api/notifications/read-all',
+];
+// API theo docs/multi-device.md. Backend chưa có controller cho các đường dẫn này.
+export const PLANNED_ROUTES = [
+  'GET /api/devices',
+  'GET /api/devices/{deviceId}/sensor-readings/latest',
+  'GET /api/devices/{deviceId}/pump/status',
+  'POST /api/devices/{deviceId}/pump/on',
+  'POST /api/devices/{deviceId}/pump/off',
+  'POST /api/devices/{deviceId}/pump/auto',
+  'GET /api/devices/{deviceId}/commands/{commandId}',
+];
+const PATTERNS = [...ROUTES, ...PLANNED_ROUTES].map((route) => new RegExp(
+  `^${route.replace('{id}', '\\d+').replace('{deviceId}', '[A-Za-z0-9_-]{1,32}').replace('{commandId}', '[A-Za-z0-9._-]{1,64}')}$`));
+const MAX_BODY = 10_000;
 
 export function loadEnv(file) {
   if (!existsSync(file)) return {};
@@ -48,21 +79,38 @@ function isOwnPage(req) {
   }
 }
 
-async function forward(res, method, url, headers) {
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function forward(res, method, url, body, timeout) {
   try {
-    const upstream = await fetch(url, { method, headers, signal: AbortSignal.timeout(6000) });
-    const body = Buffer.from(await upstream.arrayBuffer());
+    const upstream = await fetch(url, {
+      method,
+      headers: body.length ? { 'Content-Type': 'application/json' } : {},
+      body: body.length ? body : undefined,
+      signal: AbortSignal.timeout(timeout),
+    });
+    const content = Buffer.from(await upstream.arrayBuffer());
     res.writeHead(upstream.status, {
-      'Content-Type': upstream.headers.get('content-type') ?? 'application/json',
+      ...(content.length && { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' }),
       'Cache-Control': 'no-store',
     });
-    res.end(body);
+    res.end(content);
   } catch (error) {
-    sendJson(res, 502, { error: 'upstream unreachable', detail: error.name });
+    sendJson(res, 502, { code: 'BACKEND_UNREACHABLE', detail: 'Không kết nối được backend.' });
   }
 }
 
-export function createApp({ backendUrl, esp32Url, pumpApiKey = '', demo = false }) {
+// Một lệnh bơm khiến backend gọi ESP32 vài lần nên cần chờ lâu hơn.
+export function createApp({ backendUrl, demo = false, timeout = 30_000 }) {
   const mock = demo ? createMock() : null;
 
   return http.createServer(async (req, res) => {
@@ -71,19 +119,19 @@ export function createApp({ backendUrl, esp32Url, pumpApiKey = '', demo = false 
     res.setHeader('X-Frame-Options', 'DENY');
 
     if (url.pathname.startsWith('/api/')) {
-      const target = ROUTES[`${req.method} ${url.pathname}`];
-      if (!target) return sendJson(res, 404, { error: 'not found' });
-      if (req.method === 'POST' && !isOwnPage(req)) return sendJson(res, 403, { error: 'forbidden' });
+      const route = `${req.method} ${url.pathname}`;
+      if (!PATTERNS.some((p) => p.test(route))) return sendJson(res, 404, { detail: 'Không có API này.' });
+      if (req.method !== 'GET' && !isOwnPage(req)) return sendJson(res, 403, { detail: 'Yêu cầu bị từ chối.' });
+      const body = await readBody(req);
+      if (body === null) return sendJson(res, 413, { detail: 'Dữ liệu gửi lên quá lớn.' });
       if (mock) {
-        const reply = mock.handle(req.method, url);
+        let json = null;
+        try { json = body.length ? JSON.parse(body) : null; } catch { return sendJson(res, 400, {}); }
+        const reply = mock.handle(req.method, url, json);
+        if (reply.status === 204) return res.writeHead(204).end();
         return sendJson(res, reply.status, reply.body);
       }
-      if (target === 'backend') {
-        return forward(res, 'GET', new URL(url.pathname + url.search, backendUrl), {});
-      }
-      if (!esp32Url) return sendJson(res, 503, { error: 'esp32 not configured' });
-      return forward(res, req.method, new URL(url.pathname, esp32Url),
-        pumpApiKey ? { 'X-API-Key': pumpApiKey } : {});
+      return forward(res, req.method, new URL(url.pathname + url.search, backendUrl), body, timeout);
     }
 
     if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: 'method not allowed' });
@@ -110,11 +158,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const host = env.HOST || '127.0.0.1';
   createApp({
     backendUrl: env.BACKEND_URL || 'http://localhost:8081',
-    esp32Url: env.ESP32_URL || '',
-    pumpApiKey: env.PUMP_API_KEY || '',
     demo,
   }).listen(port, host, () => {
     console.log(`Smart Garden: http://localhost:${port}${demo ? '  (dữ liệu giả lập)' : ''}`);
-    if (!demo && !env.ESP32_URL) console.log('Chưa đặt ESP32_URL: phần điều khiển bơm sẽ không hoạt động.');
   });
 }

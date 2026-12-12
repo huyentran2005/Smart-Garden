@@ -9,52 +9,59 @@ const listen = (server) => new Promise((resolve) => {
 });
 const own = { 'X-Requested-With': 'smart-garden' };
 
-test('chuyển tiếp đúng API và gắn khóa bơm ở phía máy chủ', async (t) => {
+test('chuyển tiếp đúng method, đường dẫn, tham số, nội dung và mã trả về', async (t) => {
   const seen = [];
-  const upstream = http.createServer((req, res) => {
-    seen.push([req.method, req.url, req.headers['x-api-key']]);
-    res.writeHead(req.url === '/api/pump/on' ? 409 : 200, { 'Content-Type': 'application/json' });
-    res.end('{"message":"water tank is empty"}');
+  const upstream = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    seen.push([req.method, req.url, body]);
+    if (req.method === 'DELETE') return res.writeHead(204).end();
+    res.writeHead(409, { 'Content-Type': 'application/problem+json' });
+    res.end('{"code":"WATER_EMPTY"}');
   });
-  const target = await listen(upstream);
-  const app = createApp({ backendUrl: target, esp32Url: target, pumpApiKey: 'secret' });
+  const app = createApp({ backendUrl: await listen(upstream) });
   const base = await listen(app);
   t.after(() => { app.close(); upstream.close(); });
 
-  assert.equal((await fetch(`${base}/api/sensor-readings/latest`)).status, 200);
-  assert.equal((await fetch(`${base}/api/pump/on`, { method: 'POST', headers: own })).status, 409);
+  const on = await fetch(`${base}/api/pump/on`, { method: 'POST', headers: own, body: '{"durationSeconds":60}' });
+  assert.equal(on.status, 409);
+  assert.equal(on.headers.get('content-type'), 'application/problem+json');
+  assert.equal((await fetch(`${base}/api/schedules/3/skip?date=2026-11-29`, { method: 'DELETE', headers: own })).status, 204);
   assert.deepEqual(seen, [
-    ['GET', '/api/sensor-readings/latest', undefined],
-    ['POST', '/api/pump/on', 'secret'],
+    ['POST', '/api/pump/on', '{"durationSeconds":60}'],
+    ['DELETE', '/api/schedules/3/skip?date=2026-11-29', ''],
   ]);
 
-  assert.equal((await fetch(`${base}/api/pump/on`, { method: 'POST' })).status, 403);
+  for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+    const path = method === 'POST' ? '/api/pump/on' : method === 'PATCH' ? '/api/schedules/enabled' : '/api/schedules/1';
+    assert.equal((await fetch(base + path, { method })).status, 403, method);
+  }
   assert.equal((await fetch(`${base}/api/pump/on`, { method: 'POST', headers: { ...own, Origin: 'http://evil.example' } })).status, 403);
-  assert.equal((await fetch(`${base}/api/pump/on`)).status, 404);
-  assert.equal((await fetch(`${base}/%2e%2e%2fserver.js`)).status, 404);
+  assert.equal((await fetch(`${base}/api/actuator`)).status, 404);
+  assert.equal((await fetch(`${base}/api/schedules`, { method: 'POST', headers: own, body: 'x'.repeat(20_000) })).status, 413);
   assert.equal((await fetch(`${base}/..%2f.env.example`)).status, 404);
-  assert.equal((await fetch(`${base}/`)).status, 200);
   assert.equal(seen.length, 2);
 });
 
-test('báo lỗi khi ESP32 chưa cấu hình hoặc mất kết nối', async (t) => {
-  const a = createApp({ backendUrl: 'http://127.0.0.1:1', esp32Url: '' });
-  const b = createApp({ backendUrl: 'http://127.0.0.1:1', esp32Url: 'http://127.0.0.1:1' });
-  const [ua, ub] = [await listen(a), await listen(b)];
-  t.after(() => { a.close(); b.close(); });
-  assert.equal((await fetch(`${ua}/api/pump`)).status, 503);
-  assert.equal((await fetch(`${ub}/api/pump`)).status, 502);
-  assert.equal((await fetch(`${ub}/api/sensor-readings/latest`)).status, 502);
+test('báo lỗi khi backend không chạy', async (t) => {
+  const app = createApp({ backendUrl: 'http://127.0.0.1:1' });
+  const base = await listen(app);
+  t.after(() => app.close());
+  const response = await fetch(`${base}/api/pump/status`);
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).code, 'BACKEND_UNREACHABLE');
 });
 
-test('mô phỏng đúng giới hạn 30 giây và thời gian nghỉ', () => {
-  let time = Date.parse('2026-11-25T05:00:00Z');
+test('giả lập: bật theo thời lượng, tự dừng, nghỉ rồi bật lại', () => {
+  let time = Date.parse('2026-11-28T05:00:00Z');
   const mock = createMock(() => time);
-  const call = (method, path) => mock.handle(method, new URL(path, 'http://x'));
-  assert.equal(call('POST', '/api/pump/on').status, 200);
-  time += 31_000;
-  assert.deepEqual(call('GET', '/api/pump').body, { pump: false, waterAvailable: true, mode: 'manual_off' });
-  assert.equal(call('POST', '/api/pump/on').status, 409);
+  const call = (method, path, body) => mock.handle(method, new URL(path, 'http://x'), body);
+  assert.equal(call('POST', '/api/pump/on', { durationSeconds: 60 }).body.activeRun.remainingSeconds, 60);
+  assert.equal(call('POST', '/api/pump/auto').status, 409);
   time += 61_000;
-  assert.equal(call('POST', '/api/pump/on').status, 200);
+  assert.equal(call('GET', '/api/pump/status').body.pumpRunning, false);
+  assert.equal(call('GET', '/api/pump/status').body.mode, 'automatic');
+  assert.equal(call('POST', '/api/pump/on').body.code, 'COOLING_DOWN');
+  time += 60_000;
+  assert.equal(call('POST', '/api/pump/on').body.activeRun.untilStopped, true);
 });
