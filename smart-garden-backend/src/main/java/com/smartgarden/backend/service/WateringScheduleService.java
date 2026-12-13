@@ -11,25 +11,27 @@ import java.util.Optional;
 
 public interface WateringScheduleService {
 
-	List<ScheduleResponse> list();
+	List<ScheduleResponse> list(String deviceId);
 
-	List<ScheduleResponse> create(CreateScheduleRequest request);
+	List<ScheduleResponse> create(String deviceId, CreateScheduleRequest request);
 
-	ScheduleResponse update(Long id, UpdateScheduleRequest request);
+	String ownedDeviceForSchedule(Long scheduleId, Long ownerId);
 
-	ScheduleResponse setEnabled(Long id, boolean enabled);
+	ScheduleResponse update(String deviceId, Long id, UpdateScheduleRequest request);
 
-	int setAllEnabled(boolean enabled);
+	ScheduleResponse setEnabled(String deviceId, Long id, boolean enabled);
 
-	void delete(Long id);
+	int setAllEnabled(String deviceId, boolean enabled);
 
-	void deleteAll();
+	void delete(String deviceId, Long id);
 
-	Optional<NextWateringResponse> findNext();
+	void deleteAll(String deviceId);
 
-	NextWateringResponse skipNext();
+	Optional<NextWateringResponse> findNext(String deviceId);
 
-	void clearSkip(Long scheduleId, LocalDate date);
+	NextWateringResponse skipNext(String deviceId);
+
+	void clearSkip(String deviceId, Long scheduleId, LocalDate date);
 
 	void triggerDueSchedules();
 }

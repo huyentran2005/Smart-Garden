@@ -30,7 +30,7 @@ và vòng đời lệnh. ESP32 không kết nối database hoặc WebSocket.
 - Chống thực hiện lại 16 lệnh hợp lệ gần nhất, lưu lịch sử trong NVS.
 - Status retained và Last Will báo offline; telemetry có hàng đợi ngoại tuyến.
 
- Web server cổng 80 chỉ phục vụ cấu hình Wi-Fi/Device ID qua `/`, `/wifi`, `/wifi/save`.
+Web server cổng 80 chỉ phục vụ cấu hình Wi-Fi/Device ID qua `/`, `/wifi`, `/wifi/save`.
 
 ## 2. Device ID: nguồn gốc, cấu hình và đăng ký
 
@@ -39,15 +39,15 @@ và vòng đời lệnh. ESP32 không kết nối database hoặc WebSocket.
 **Device ID do user nhập trên trang cấu hình ESP32**, không tự sinh từ MAC
 và không do backend cấp về. Ví dụ `vuon-01`, `vuon-ban-cong-02`.
 
-| Thuộc tính | Quy tắc thực tế |
-| --- | --- |
-| Độ dài | 1–32 ký tự ASCII |
-| Ký tự | `A-Z`, `a-z`, `0-9`, `_`, `-` |
-| Phân biệt hoa/thường | Có: `Vuon-01` khác `vuon-01` |
-| Chuẩn hóa | Firmware không tự trim, đổi chữ thường hoặc thêm tiền tố |
-| Lưu trữ | Device ID, SSID và mật khẩu được ghi cùng một giá trị NVS sau khi Wi-Fi kết nối thành công |
-| MQTT client ID | `sg-<deviceId>`, ví dụ `sg-vuon-01` |
-| Kiểm tra với backend | Chưa có; firmware không gọi API đăng ký/claim thiết bị |
+| Thuộc tính           | Quy tắc thực tế                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| Độ dài               | 1–32 ký tự ASCII                                                                           |
+| Ký tự                | `A-Z`, `a-z`, `0-9`, `_`, `-`                                                              |
+| Phân biệt hoa/thường | Có: `Vuon-01` khác `vuon-01`                                                               |
+| Chuẩn hóa            | Firmware không tự trim, đổi chữ thường hoặc thêm tiền tố                                   |
+| Lưu trữ              | Device ID, SSID và mật khẩu được ghi cùng một giá trị NVS sau khi Wi-Fi kết nối thành công |
+| MQTT client ID       | `sg-<deviceId>`, ví dụ `sg-vuon-01`                                                        |
+| Kiểm tra với backend | Chưa có; firmware không gọi API đăng ký/claim thiết bị                                     |
 
 Tên AP `SmartGarden-XX:XX` chỉ dùng hậu tố MAC để nhận ra mạng cấu hình của
 board. **Hậu tố AP, địa chỉ MAC, địa chỉ IP và Device ID là các thông tin khác
@@ -116,12 +116,12 @@ Backend và ESP32 phải kết nối tới **cùng broker**. ESP32 cần địa 
 truy cập được từ mạng của nó; `localhost` trong firmware không trỏ tới máy
 chạy backend. Backend không cần truy cập trực tiếp IP LAN của ESP32.
 
-| Topic | Bên publish | Bên subscribe | QoS publish hiện tại | Retain |
-| --- | --- | --- | --- | --- |
-| `smartgarden/{id}/telemetry` | ESP32 | Backend | 0 | Không |
-| `smartgarden/{id}/commands` | Backend | ESP32 | Backend nên dùng 1 | **Không** |
-| `smartgarden/{id}/acks` | ESP32 | Backend | 0 | Không |
-| `smartgarden/{id}/status` | ESP32 | Backend | 0 với status thường; 1 với Will | Có |
+| Topic                        | Bên publish | Bên subscribe | QoS publish hiện tại            | Retain    |
+| ---------------------------- | ----------- | ------------- | ------------------------------- | --------- |
+| `smartgarden/{id}/telemetry` | ESP32       | Backend       | 0                               | Không     |
+| `smartgarden/{id}/commands`  | Backend     | ESP32         | Backend nên dùng 1              | **Không** |
+| `smartgarden/{id}/acks`      | ESP32       | Backend       | 0                               | Không     |
+| `smartgarden/{id}/status`    | ESP32       | Backend       | 0 với status thường; 1 với Will | Có        |
 
 ESP32 đăng ký `commands` với QoS 1 sau mỗi lần kết nối lại. PubSubClient
 hiện publish với QoS 0, nên backend subscribe QoS 1 không nâng ACK/telemetry
@@ -163,14 +163,14 @@ Topic: `smartgarden/vuon-01/telemetry`.
 }
 ```
 
-| Trường | Kiểu | Ý nghĩa |
-| --- | --- | --- |
-| `temperature` | number | Nhiệt độ, °C |
-| `airHumidity` | number | Độ ẩm không khí, %; không phải `humidity` |
-| `soil` | number | Độ ẩm đất, % |
-| `light` | number | Cường độ ánh sáng, lux |
-| `pump` | boolean | Bơm bật/tắt tại lúc lấy mẫu |
-| `water` | boolean | Còn nước/hết nước; không phải `waterAvailable` |
+| Trường        | Kiểu    | Ý nghĩa                                        |
+| ------------- | ------- | ---------------------------------------------- |
+| `temperature` | number  | Nhiệt độ, °C                                   |
+| `airHumidity` | number  | Độ ẩm không khí, %; không phải `humidity`      |
+| `soil`        | number  | Độ ẩm đất, %                                   |
+| `light`       | number  | Cường độ ánh sáng, lux                         |
+| `pump`        | boolean | Bơm bật/tắt tại lúc lấy mẫu                    |
+| `water`       | boolean | Còn nước/hết nước; không phải `waterAvailable` |
 
 Firmware lấy mẫu mỗi 20 giây, giới hạn khoảng cách giữa các lần publish
 telemetry là 15 giây. Khi mất MQTT hoặc còn hàng đợi cũ, mẫu hợp lệ được lưu
@@ -203,20 +203,20 @@ Topic: `smartgarden/{deviceId}/commands`. Payload tối đa **512 byte UTF-8**.
 Mốc giờ trên chỉ minh họa định dạng. Khi gửi thật, backend phải tạo thời
 hạn mới, ví dụ `Instant.now().plusSeconds(60).getEpochSecond()` trong Java.
 
-| Trường | Quy tắc firmware |
-| --- | --- |
-| `commandId` | Bắt buộc; 1–64 ký tự `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`. UUID dạng chuỗi phù hợp. |
-| `action` | Chính xác `pump_on`, `pump_off` hoặc `pump_auto`. |
-| `durationSeconds` | Chỉ được sử dụng cho `pump_on`; số nguyên 1–900, không nhận boolean, chuỗi hoặc số thập phân. Thiếu/null mặc định 900 giây. |
-| `expiresAt` | Bắt buộc với `pump_on`, `pump_auto`. Số nguyên Unix **seconds**, hoặc chuỗi UTC đúng `YYYY-MM-DDTHH:mm:ssZ`. Không gửi epoch milliseconds, phần lẻ giây hoặc offset `+07:00`. |
+| Trường            | Quy tắc firmware                                                                                                                                                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `commandId`       | Bắt buộc; 1–64 ký tự `A-Z`, `a-z`, `0-9`, `.`, `_`, `-`. UUID dạng chuỗi phù hợp.                                                                                             |
+| `action`          | Chính xác `pump_on`, `pump_off` hoặc `pump_auto`.                                                                                                                             |
+| `durationSeconds` | Chỉ được sử dụng cho `pump_on`; số nguyên 1–900, không nhận boolean, chuỗi hoặc số thập phân. Thiếu/null mặc định 900 giây.                                                   |
+| `expiresAt`       | Bắt buộc với `pump_on`, `pump_auto`. Số nguyên Unix **seconds**, hoặc chuỗi UTC đúng `YYYY-MM-DDTHH:mm:ssZ`. Không gửi epoch milliseconds, phần lẻ giây hoặc offset `+07:00`. |
 
 **Ý nghĩa action:**
 
-| Action | Hành vi |
-| --- | --- |
-| `pump_on` | Kiểm tra nước, bơm đang chạy và cooldown trước khi bật; tự dừng theo duration. Không nhận lệnh bật mới khi bơm đang chạy, không kéo dài timer cũ. |
-| `pump_off` | Tắt bơm, giữ `manual_off`; không tự trả về automatic. Có thể bỏ expiresAt để vẫn tắt được khi ESP32 chưa có giờ mạng. |
-| `pump_auto` | Chuyển sang automatic. Không nhất thiết bật bơm ngay; độ ẩm, nước và cooldown quyết định trong vòng điều khiển tiếp theo. |
+| Action      | Hành vi                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pump_on`   | Kiểm tra nước, bơm đang chạy và cooldown trước khi bật; tự dừng theo duration. Không nhận lệnh bật mới khi bơm đang chạy, không kéo dài timer cũ. |
+| `pump_off`  | Tắt bơm, giữ `manual_off`; không tự trả về automatic. Có thể bỏ expiresAt để vẫn tắt được khi ESP32 chưa có giờ mạng.                             |
+| `pump_auto` | Chuyển sang automatic. Không nhất thiết bật bơm ngay; độ ẩm, nước và cooldown quyết định trong vòng điều khiển tiếp theo.                         |
 
 Nếu có expiresAt, mọi action đều bị kiểm tra hạn. Firmware đồng bộ SNTP
 qua `pool.ntp.org`/`time.nist.gov`. Chưa có giờ hợp lệ trả `CLOCK_NOT_READY`;
@@ -254,19 +254,19 @@ là snapshot **lúc trả ACK**, không nhất thiết là trạng thái lúc l�
 xác nhận đã bật tại lần xử lý đầu tiên, không chứng minh bơm hiện vẫn chạy
 hoặc lượt tưới đã hoàn tất.
 
-| Code | Ý nghĩa / cách xử lý backend |
-| --- | --- |
-| `OK` | Đã thực hiện action. Theo dõi status cho diễn biến tiếp theo. |
-| `INVALID_COMMAND` | JSON, ID, action hoặc expiresAt sai/thiếu. Sửa lỗi tạo payload. |
-| `INVALID_DURATION` | Thời lượng không hợp lệ. Validate 1–900 trước khi publish. |
-| `CLOCK_NOT_READY` | ESP32 chưa có giờ hợp lệ. Có thể retry cùng ID, payload còn hạn. |
-| `EXPIRED` | Lệnh đến muộn. Không tự tạo lệnh bật mới nếu chưa có quyết định nghiệp vụ mới. |
-| `WATER_EMPTY` | Bể hết nước. Báo user; lần thử mới sau khi xử lý cần commandId mới. |
-| `COOLING_DOWN` | Chưa đủ thời gian nghỉ 60 giây. Không retry cùng ID để mong kết quả thay đổi. |
-| `PUMP_ALREADY_RUNNING` | Bơm đang chạy; timer không được đặt lại. |
-| `DEVICE_ERROR` | Không bật được bơm theo kiểm tra firmware. |
-| `STORAGE_ERROR` | Không ghi được lịch sử nên từ chối bật/tự động. Lệnh tắt vẫn có thể thực hiện nếu ghi flash lỗi. |
-| `INTERRUPTED` | Có dấu lệnh trên flash nhưng không có kết quả hoàn chỉnh sau reset/lỗi ghi. Kết quả thực tế **không xác định**, không tự bật lại bằng ID mới. |
+| Code                   | Ý nghĩa / cách xử lý backend                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OK`                   | Đã thực hiện action. Theo dõi status cho diễn biến tiếp theo.                                                                                 |
+| `INVALID_COMMAND`      | JSON, ID, action hoặc expiresAt sai/thiếu. Sửa lỗi tạo payload.                                                                               |
+| `INVALID_DURATION`     | Thời lượng không hợp lệ. Validate 1–900 trước khi publish.                                                                                    |
+| `CLOCK_NOT_READY`      | ESP32 chưa có giờ hợp lệ. Có thể retry cùng ID, payload còn hạn.                                                                              |
+| `EXPIRED`              | Lệnh đến muộn. Không tự tạo lệnh bật mới nếu chưa có quyết định nghiệp vụ mới.                                                                |
+| `WATER_EMPTY`          | Bể hết nước. Báo user; lần thử mới sau khi xử lý cần commandId mới.                                                                           |
+| `COOLING_DOWN`         | Chưa đủ thời gian nghỉ 60 giây. Không retry cùng ID để mong kết quả thay đổi.                                                                 |
+| `PUMP_ALREADY_RUNNING` | Bơm đang chạy; timer không được đặt lại.                                                                                                      |
+| `DEVICE_ERROR`         | Không bật được bơm theo kiểm tra firmware.                                                                                                    |
+| `STORAGE_ERROR`        | Không ghi được lịch sử nên từ chối bật/tự động. Lệnh tắt vẫn có thể thực hiện nếu ghi flash lỗi.                                              |
+| `INTERRUPTED`          | Có dấu lệnh trên flash nhưng không có kết quả hoàn chỉnh sau reset/lỗi ghi. Kết quả thực tế **không xác định**, không tự bật lại bằng ID mới. |
 
 JSON/commandId không hợp lệ có thể nhận ACK `commandId: null`; ghi log,
 không gán ACK đó vào một lệnh bất kỳ đang chờ.
@@ -322,12 +322,12 @@ Topic: `smartgarden/{id}/status`, retained.
 }
 ```
 
-| Trường | Ý nghĩa |
-| --- | --- |
-| `online` | Kết nối MQTT theo trạng thái thiết bị/broker, không phải sức khỏe toàn bộ cảm biến. |
-| `pump`, `water` | Boolean; mapping sang DTO backend `pumpRunning`, `waterAvailable` nếu muốn. |
-| `mode` | `automatic`, `manual_on`, `manual_off`. |
-| `stopReason` | `BOOT`, `NONE`, `MANUAL_OFF`, `WATER_EMPTY`, `DURATION_REACHED`, `MAX_RUN_TIME`, `SOIL_TARGET_REACHED`. |
+| Trường             | Ý nghĩa                                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `online`           | Kết nối MQTT theo trạng thái thiết bị/broker, không phải sức khỏe toàn bộ cảm biến.                                                                                 |
+| `pump`, `water`    | Boolean; mapping sang DTO backend `pumpRunning`, `waterAvailable` nếu muốn.                                                                                         |
+| `mode`             | `automatic`, `manual_on`, `manual_off`.                                                                                                                             |
+| `stopReason`       | `BOOT`, `NONE`, `MANUAL_OFF`, `WATER_EMPTY`, `DURATION_REACHED`, `MAX_RUN_TIME`, `SOIL_TARGET_REACHED`.                                                             |
 | `remainingSeconds` | Thời gian còn lại theo giới hạn chạy hiện tại, làm tròn lên; 0 khi đã tắt. Trong automatic là thời gian tới mức trần 15 phút, không phải hẹn tưới đủ thời lượng đó. |
 
 Status gửi khi kết nối, sau lệnh mới và khi trạng thái đổi, kiểm tra mỗi
@@ -337,7 +337,7 @@ khoảng 30 giây. Đây không phải cam kết thời gian thực khi mạng/b
 Khi mất kết nối bất thường, broker phát Last Will QoS 1 retained:
 
 ```json
-{"online": false}
+{ "online": false }
 ```
 
 Đây là **bản cập nhật một phần**. Backend lấy ID từ topic, đánh dấu offline,
@@ -379,13 +379,13 @@ thúc. Cần lưu trạng thái không xác định/ước lượng thay vì b�
 
 ## 9. Mô hình dữ liệu backend đề xuất
 
-| Bảng/nhóm | Trường và ràng buộc chính |
-| --- | --- |
-| `devices` | Khóa nội bộ, `device_id` unique toàn hệ thống, tên hiển thị, liên kết chủ sở hữu, ngày tạo. |
-| `device_state` | Một dòng/device; online, pump, water, mode, stop_reason, remaining_seconds, last_status_received_at, freshness. Giữ last-known state khi offline. |
-| `sensor_reading` | Thêm khóa thiết bị và received_at; index `(device_id, received_at)`. Không coi received_at là measured_at. |
-| `device_commands` | Device, commandId, action, duration, expiresAt, payload gốc, trạng thái lệnh, số lần gửi, thời gian gửi/ACK, kết quả. Unique `(device_id, command_id)`. |
-| Lịch tưới/lịch sử/thông báo | Thêm khóa thiết bị; mọi truy vấn, job, thống kê và gộp thông báo đều lọc theo thiết bị. |
+| Bảng/nhóm                   | Trường và ràng buộc chính                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `devices`                   | Khóa nội bộ, `device_id` unique toàn hệ thống, tên hiển thị, liên kết chủ sở hữu, ngày tạo.                                                             |
+| `device_state`              | Một dòng/device; online, pump, water, mode, stop_reason, remaining_seconds, last_status_received_at, freshness. Giữ last-known state khi offline.       |
+| `sensor_reading`            | Thêm khóa thiết bị và received_at; index `(device_id, received_at)`. Không coi received_at là measured_at.                                              |
+| `device_commands`           | Device, commandId, action, duration, expiresAt, payload gốc, trạng thái lệnh, số lần gửi, thời gian gửi/ACK, kết quả. Unique `(device_id, command_id)`. |
+| Lịch tưới/lịch sử/thông báo | Thêm khóa thiết bị; mọi truy vấn, job, thống kê và gộp thông báo đều lọc theo thiết bị.                                                                 |
 
 Một ESP32 chỉ có một bơm nên có thể giới hạn một lượt RUNNING trên mỗi
 device, nhưng nhiều device được RUNNING đồng thời. Tách vòng đời command
@@ -400,17 +400,17 @@ hoặc thiết bị đầu tiên kết nối.
 Các đường dẫn dưới đây là hợp đồng đề xuất cho app/web, **không phải API
 HTTP trên ESP32 và chưa được triển khai chỉ bằng thay đổi firmware**.
 
-| Method | Endpoint | Hành vi |
-| --- | --- | --- |
-| POST | `/api/devices` | Liên kết Device ID đã nhập trên ESP32 với user theo chính sách đăng ký. |
-| GET | `/api/devices` | Chỉ liệt kê thiết bị user được phép xem. |
-| GET | `/api/devices/{id}/sensor-readings/latest` | Mẫu gần nhất của đúng thiết bị. |
-| GET | `/api/devices/{id}/sensor-readings/history` | Lịch sử có giới hạn khoảng thời gian/phân trang. |
-| GET | `/api/devices/{id}/pump/status` | Snapshot từ MQTT cùng online/freshness và last-known state. Không gọi IP ESP32. |
-| POST | `/api/devices/{id}/pump/on` | Tạo command `pump_on`, body có durationSeconds. |
-| POST | `/api/devices/{id}/pump/off` | Tạo command `pump_off`. |
-| POST | `/api/devices/{id}/pump/auto` | Tạo command `pump_auto`. |
-| GET | `/api/devices/{id}/commands/{commandId}` | Tra kết quả khi mất WebSocket hoặc tải lại trang. |
+| Method | Endpoint                                    | Hành vi                                                                         |
+| ------ | ------------------------------------------- | ------------------------------------------------------------------------------- |
+| POST   | `/api/devices`                              | Liên kết Device ID đã nhập trên ESP32 với user theo chính sách đăng ký.         |
+| GET    | `/api/devices`                              | Chỉ liệt kê thiết bị user được phép xem.                                        |
+| GET    | `/api/devices/{id}/sensor-readings/latest`  | Mẫu gần nhất của đúng thiết bị.                                                 |
+| GET    | `/api/devices/{id}/sensor-readings/history` | Lịch sử có giới hạn khoảng thời gian/phân trang.                                |
+| GET    | `/api/devices/{id}/pump/status`             | Snapshot từ MQTT cùng online/freshness và last-known state. Không gọi IP ESP32. |
+| POST   | `/api/devices/{id}/pump/on`                 | Tạo command `pump_on`, body có durationSeconds.                                 |
+| POST   | `/api/devices/{id}/pump/off`                | Tạo command `pump_off`.                                                         |
+| POST   | `/api/devices/{id}/pump/auto`               | Tạo command `pump_auto`.                                                        |
+| GET    | `/api/devices/{id}/commands/{commandId}`    | Tra kết quả khi mất WebSocket hoặc tải lại trang.                               |
 
 API điều khiển kiểm tra quyền trên device, validate đầu vào, tạo commandId,
 tạo expiresAt và trả `202` cùng ID theo dõi. Nếu không có trạng thái kết nối
@@ -424,7 +424,7 @@ WebSocket do backend cung cấp, ví dụ các loại sự kiện:
   "deviceId": "vuon-01",
   "commandId": "a47f1f92-31c3-4f96-8e2a-f2c784fd70bb",
   "receivedAt": "2026-12-12T10:00:10Z",
-  "data": {"accepted": true, "code": "OK", "pump": true, "mode": "manual_on"}
+  "data": { "accepted": true, "code": "OK", "pump": true, "mode": "manual_on" }
 }
 ```
 
@@ -439,15 +439,15 @@ bộ trên chính thread nhận MQTT. DB là nơi lưu trạng thái; WebSocket 
 
 Đối chiếu source backend trong repo tại thời điểm viết tài liệu:
 
-| Thành phần hiện tại | Việc cần thay đổi |
-| --- | --- |
-| `MqttSensorSubscriber` | Đang subscribe telemetry và tạo SensorReading nhưng chưa trích/lưu deviceId từ topic. Bổ sung routing, lookup device, ba subscription và xử lý ACK/status. |
-| `SensorReading` | Chưa có khóa thiết bị; bổ sung schema/entity/repository/DTO, lọc theo thiết bị. |
-| `Esp32PumpClient` / `Esp32Properties` | Vẫn gọi HTTP `/api/pump...` tới một base URL. Thay bằng publisher MQTT và theo dõi command bất đồng bộ; cấu hình URL/API key cũ không còn điều khiển firmware mới. |
-| `PumpControlServiceImpl` | Đang xử lý lượt RUNNING và khóa dùng chung. Chuyển sang quản lý trạng thái, command và lượt tưới theo từng device; không chờ phản hồi HTTP từ ESP32. |
-| `db/init/02-schema.sql` | Index `uq_watering_log_single_running` dùng `((1))`, chỉ cho một lượt RUNNING toàn hệ thống. Migration mới phải thay bằng unique theo device cho các dòng RUNNING. |
-| Lịch tưới / monitor / thống kê / thông báo | Thêm device vào đầu vào, truy vấn, khóa và job; không dùng lượt đang chạy toàn cục hoặc telemetry mới nhất toàn hệ thống. |
-| WebSocket / đăng ký thiết bị | Chưa thấy lớp triển khai trong source Java hiện tại; cần bổ sung, không giả định firmware đã cung cấp. |
+| Thành phần hiện tại                        | Việc cần thay đổi                                                                                                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MqttSensorSubscriber`                     | Đang subscribe telemetry và tạo SensorReading nhưng chưa trích/lưu deviceId từ topic. Bổ sung routing, lookup device, ba subscription và xử lý ACK/status.         |
+| `SensorReading`                            | Chưa có khóa thiết bị; bổ sung schema/entity/repository/DTO, lọc theo thiết bị.                                                                                    |
+| `Esp32PumpClient` / `Esp32Properties`      | Vẫn gọi HTTP `/api/pump...` tới một base URL. Thay bằng publisher MQTT và theo dõi command bất đồng bộ; cấu hình URL/API key cũ không còn điều khiển firmware mới. |
+| `PumpControlServiceImpl`                   | Đang xử lý lượt RUNNING và khóa dùng chung. Chuyển sang quản lý trạng thái, command và lượt tưới theo từng device; không chờ phản hồi HTTP từ ESP32.               |
+| `db/init/02-schema.sql`                    | Index `uq_watering_log_single_running` dùng `((1))`, chỉ cho một lượt RUNNING toàn hệ thống. Migration mới phải thay bằng unique theo device cho các dòng RUNNING. |
+| Lịch tưới / monitor / thống kê / thông báo | Thêm device vào đầu vào, truy vấn, khóa và job; không dùng lượt đang chạy toàn cục hoặc telemetry mới nhất toàn hệ thống.                                          |
+| WebSocket / đăng ký thiết bị               | Chưa thấy lớp triển khai trong source Java hiện tại; cần bổ sung, không giả định firmware đã cung cấp.                                                             |
 
 Không chỉ đổi URL controller thành có `{deviceId}`: cả persistence,
 concurrency, scheduler và cách tương quan ACK đều phải tách theo device.
@@ -493,17 +493,17 @@ logic đã qua, nhưng luồng broker → ESP32 → ACK chưa được xác nh�
 
 ## 14. Source để đối chiếu
 
-| Source | Nội dung chuẩn |
-| --- | --- |
-| [wifi_setup.cpp](../src/wifi_setup.cpp) | Validate ID, NVS, AP và trang cấu hình. |
-| [cloud.cpp](../src/cloud.cpp) | Topic, publish/subscribe, ACK/status/Will, SNTP, hàng đợi telemetry. |
-| [mqtt_command.cpp](../src/mqtt_command.cpp) | Parse JSON, định dạng ID lệnh, duration và expiresAt. |
-| [command_history.cpp](../src/command_history.cpp) | Lịch sử 16 lệnh và xử lý reset/lỗi flash. |
-| [pump_control.cpp](../src/pump_control.cpp) | Mode, timer, an toàn và tưới tự động. |
-| [main.cpp](../src/main.cpp), [config.h](../include/config.h) | Lấy mẫu, bỏ mẫu lỗi và các ngưỡng/thời gian. |
-| [secrets.example.h](../include/secrets.example.h) | Các cấu hình broker firmware cần. |
-| [mqtt-control.md](mqtt-control.md) | Hợp đồng MQTT và cách chạy kiểm tra logic firmware. |
-| [wifi-setup.md](wifi-setup.md) | Hướng dẫn cấu hình thiết bị cho người dùng. |
+| Source                                                       | Nội dung chuẩn                                                       |
+| ------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [wifi_setup.cpp](../src/wifi_setup.cpp)                      | Validate ID, NVS, AP và trang cấu hình.                              |
+| [cloud.cpp](../src/cloud.cpp)                                | Topic, publish/subscribe, ACK/status/Will, SNTP, hàng đợi telemetry. |
+| [mqtt_command.cpp](../src/mqtt_command.cpp)                  | Parse JSON, định dạng ID lệnh, duration và expiresAt.                |
+| [command_history.cpp](../src/command_history.cpp)            | Lịch sử 16 lệnh và xử lý reset/lỗi flash.                            |
+| [pump_control.cpp](../src/pump_control.cpp)                  | Mode, timer, an toàn và tưới tự động.                                |
+| [main.cpp](../src/main.cpp), [config.h](../include/config.h) | Lấy mẫu, bỏ mẫu lỗi và các ngưỡng/thời gian.                         |
+| [secrets.example.h](../include/secrets.example.h)            | Các cấu hình broker firmware cần.                                    |
+| [mqtt-control.md](mqtt-control.md)                           | Hợp đồng MQTT và cách chạy kiểm tra logic firmware.                  |
+| [wifi-setup.md](wifi-setup.md)                               | Hướng dẫn cấu hình thiết bị cho người dùng.                          |
 
 Nếu cần thêm measuredAt/sampleId, commandId trong status, bootId, ghép nối
 xác thực hay cấu hình broker từ FE, cần bàn giao yêu cầu thay đổi firmware;

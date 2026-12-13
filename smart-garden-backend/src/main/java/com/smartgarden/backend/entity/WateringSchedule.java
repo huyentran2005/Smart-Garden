@@ -19,6 +19,12 @@ public class WateringSchedule {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Column(name = "device_id", length = 32)
+	private String deviceId;
+
+	@Column(name = "archived_garden_id")
+	private Long archivedGardenId;
+
 	@Column(name = "day_of_week", nullable = false)
 	private Integer dayOfWeek;
 
@@ -43,8 +49,9 @@ public class WateringSchedule {
 	protected WateringSchedule() {
 	}
 
-	public WateringSchedule(Integer dayOfWeek, LocalTime startTime, Integer durationSeconds,
+	public WateringSchedule(String deviceId, Integer dayOfWeek, LocalTime startTime, Integer durationSeconds,
 			boolean enabled, Instant now) {
+		this.deviceId = deviceId;
 		this.dayOfWeek = dayOfWeek;
 		this.startTime = startTime;
 		this.durationSeconds = durationSeconds;
@@ -67,6 +74,7 @@ public class WateringSchedule {
 	}
 
 	public Long getId() { return id; }
+	public String getDeviceId() { return deviceId; }
 	public Integer getDayOfWeek() { return dayOfWeek; }
 	public LocalTime getStartTime() { return startTime; }
 	public Integer getDurationSeconds() { return durationSeconds; }

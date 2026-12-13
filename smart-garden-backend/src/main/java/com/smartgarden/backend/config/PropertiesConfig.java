@@ -10,7 +10,6 @@ import java.time.ZoneId;
 @Configuration
 @EnableConfigurationProperties({
 		AppProperties.class,
-		Esp32Properties.class,
 		PumpProperties.class,
 		WateringProperties.class,
 		StatisticsProperties.class,

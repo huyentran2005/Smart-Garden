@@ -10,17 +10,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 public interface NotificationRepository extends JpaRepository<Notification, Long> {
 
-	List<Notification> findTop50ByOrderByCreatedAtDesc();
+	List<Notification> findTop50ByDeviceIdOrderByCreatedAtDesc(String deviceId);
 
-	List<Notification> findTop50ByReadAtIsNullOrderByCreatedAtDesc();
+	List<Notification> findTop50ByDeviceIdAndReadAtIsNullOrderByCreatedAtDesc(String deviceId);
 
-	boolean existsByTypeAndReadAtIsNull(NotificationType type);
+	boolean existsByDeviceIdAndTypeAndReadAtIsNull(String deviceId, NotificationType type);
+
+	Optional<Notification> findByIdAndDeviceId(Long id, String deviceId);
 
 	@Transactional
 	@Modifying(clearAutomatically = true)
-	@Query("UPDATE Notification n SET n.readAt = :now WHERE n.readAt IS NULL")
-	int markAllRead(@Param("now") Instant now);
+	@Query("UPDATE Notification n SET n.readAt = :now WHERE n.deviceId IS NOT DISTINCT FROM :deviceId AND n.readAt IS NULL")
+	int markAllRead(@Param("deviceId") String deviceId, @Param("now") Instant now);
 }

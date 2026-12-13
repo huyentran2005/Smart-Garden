@@ -2,7 +2,9 @@ spring:
   application:
     name: smart-garden-backend
   config:
-    import: "optional:file:./.env[extension=.properties][encoding=UTF-8]"
+    import:
+      - "optional:file:../.env[extension=.properties][encoding=UTF-8]"
+      - "optional:file:./.env[extension=.properties][encoding=UTF-8]"
   datasource:
     url: ${SPRING_DATASOURCE_URL:}
     username: ${SPRING_DATASOURCE_USERNAME:}
@@ -21,10 +23,12 @@ spring:
         size: 3
 
 server:
-  port: 8081
+  port: ${SERVER_PORT:8081}
 
 app:
   timezone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
+  default-device-id: ${SMART_GARDEN_DEFAULT_DEVICE_ID:}
+  jwt-secret: ${SMART_GARDEN_JWT_SECRET:}
 
 mqtt:
   host: ${MQTT_HOST:localhost}
@@ -37,16 +41,9 @@ mqtt:
 notifications:
   soil-moisture-low-percent: ${SOIL_MOISTURE_LOW_PERCENT:30}
 
-esp32:
-  base-url: ${ESP32_BASE_URL:http://<esp32-api-key>}
-  api-key: ${ESP32_API_KEY:}
-  connect-timeout: ${ESP32_CONNECT_TIMEOUT:3s}
-  read-timeout: ${ESP32_READ_TIMEOUT:5s}
-
 pump:
   max-run-seconds: ${PUMP_MAX_RUN_SECONDS:900}
   cooldown-seconds: ${PUMP_COOLDOWN_SECONDS:60}
-  status-poll-seconds: ${PUMP_STATUS_POLL_SECONDS:5}
   sample-interval-seconds: ${PUMP_SAMPLE_INTERVAL_SECONDS:20}
   stop-grace-seconds: 60
   monitor-interval-ms: ${PUMP_MONITOR_INTERVAL_MS:2000}

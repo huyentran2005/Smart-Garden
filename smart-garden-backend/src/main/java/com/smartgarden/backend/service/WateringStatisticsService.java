@@ -8,7 +8,7 @@ import java.util.List;
 
 public interface WateringStatisticsService {
 
-	WateringStatisticsResponse getStatistics(LocalDate from, LocalDate to);
+	WateringStatisticsResponse getStatistics(String deviceId, LocalDate from, LocalDate to);
 
-	List<WateringRunResponse> getHistory(LocalDate from, LocalDate to, boolean includeAttempts);
+	List<WateringRunResponse> getHistory(String deviceId, LocalDate from, LocalDate to, boolean includeAttempts);
 }

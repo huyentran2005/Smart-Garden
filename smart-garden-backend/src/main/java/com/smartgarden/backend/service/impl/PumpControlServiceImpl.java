@@ -1,440 +1,334 @@
 package com.smartgarden.backend.service.impl;
 
-import com.smartgarden.backend.client.Esp32PumpClient;
-import com.smartgarden.backend.client.Esp32Result;
 import com.smartgarden.backend.config.PumpProperties;
 import com.smartgarden.backend.dto.ActiveRunResponse;
-import com.smartgarden.backend.dto.Esp32PumpStatusDto;
+import com.smartgarden.backend.dto.DeviceCommandResponse;
 import com.smartgarden.backend.dto.PumpStatusResponse;
-import com.smartgarden.backend.entity.SensorReading;
+import com.smartgarden.backend.entity.Device;
+import com.smartgarden.backend.entity.DeviceCommand;
+import com.smartgarden.backend.entity.DeviceCommand.Action;
+import com.smartgarden.backend.entity.DeviceCommand.State;
 import com.smartgarden.backend.entity.StopReason;
 import com.smartgarden.backend.entity.WateringLog;
 import com.smartgarden.backend.entity.WateringSchedule;
 import com.smartgarden.backend.entity.WateringSource;
 import com.smartgarden.backend.entity.WateringStatus;
 import com.smartgarden.backend.exception.ApiException;
-import com.smartgarden.backend.repository.SensorReadingRepository;
+import com.smartgarden.backend.mqtt.DeviceMqttGateway;
+import com.smartgarden.backend.mqtt.DeviceMqttGateway.Ack;
+import com.smartgarden.backend.mqtt.DeviceMqttGateway.Status;
+import com.smartgarden.backend.repository.DeviceCommandRepository;
+import com.smartgarden.backend.repository.DeviceRepository;
 import com.smartgarden.backend.repository.WateringLogRepository;
+import com.smartgarden.backend.service.DeviceRegistry;
 import com.smartgarden.backend.service.NotificationService;
 import com.smartgarden.backend.service.PumpControlService;
+import org.eclipse.paho.client.mqttv3.MqttException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Locale;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.locks.ReentrantLock;
+import java.util.UUID;
 
 @Service
 public class PumpControlServiceImpl implements PumpControlService {
-
 	private static final Logger log = LoggerFactory.getLogger(PumpControlServiceImpl.class);
+	private static final List<State> IN_FLIGHT = List.of(State.PENDING, State.PUBLISHED);
+	private static final long COMMAND_TTL_SECONDS = 25;
+	private static final long RETRY_SECONDS = 5;
+	private static final int MAX_ATTEMPTS = 3;
+	private static final long STATUS_FRESH_SECONDS = 45;
+	private static final int FIRMWARE_MAX_SECONDS = 900;
 
-	private static final String MODE_AUTOMATIC = "automatic";
-	private static final String WATER_EMPTY_MESSAGE = "Đã hết nước, cần bổ sung nước vào bể.";
-
-	private final Esp32PumpClient client;
-	private final WateringLogRepository logRepository;
-	private final SensorReadingRepository sensorReadingRepository;
-	private final NotificationService notificationService;
-	private final PumpProperties props;
+	private final DeviceRegistry registry;
+	private final DeviceRepository devices;
+	private final DeviceCommandRepository commands;
+	private final WateringLogRepository runs;
+	private final NotificationService notifications;
+	private final DeviceMqttGateway mqtt;
+	private final PumpProperties properties;
+	private final TransactionTemplate transactions;
 	private final Clock clock;
 
-	private final ReentrantLock lock = new ReentrantLock();
-	private Long polledRunId;
-	private Instant lastPollAt = Instant.EPOCH;
-
-	public PumpControlServiceImpl(
-			Esp32PumpClient client,
-			WateringLogRepository logRepository,
-			SensorReadingRepository sensorReadingRepository,
-			NotificationService notificationService,
-			PumpProperties props,
-			Clock clock) {
-		this.client = client;
-		this.logRepository = logRepository;
-		this.sensorReadingRepository = sensorReadingRepository;
-		this.notificationService = notificationService;
-		this.props = props;
+	public PumpControlServiceImpl(DeviceRegistry registry, DeviceRepository devices, DeviceCommandRepository commands,
+			WateringLogRepository runs, NotificationService notifications, DeviceMqttGateway mqtt,
+			PumpProperties properties, TransactionTemplate transactions, Clock clock) {
+		this.registry = registry;
+		this.devices = devices;
+		this.commands = commands;
+		this.runs = runs;
+		this.notifications = notifications;
+		this.mqtt = mqtt;
+		this.properties = properties;
+		this.transactions = transactions;
 		this.clock = clock;
 	}
 
-
 	@Override
-	public PumpStatusResponse getStatus() {
-		Esp32Result result = client.getStatus();
-		ActiveRunResponse active = logRepository.findFirstByStatus(WateringStatus.RUNNING)
-				.map(this::toActive)
-				.orElse(null);
-
-		if (result.accepted()) {
-			Esp32PumpStatusDto device = result.body();
-			return new PumpStatusResponse(
-					true, device.pump(), device.waterAvailable(), device.mode(), active, null);
-		}
-
-		Boolean waterFromDb = sensorReadingRepository.findTopByOrderByRecordedAtDesc()
-				.map(SensorReading::getWaterStatus)
-				.map(status -> status.intValue() == 1)
-				.orElse(null);
-		return new PumpStatusResponse(false, null, waterFromDb, null, active, classify(result).message());
+	@Transactional(readOnly = true)
+	public PumpStatusResponse getStatus(String deviceId) {
+		Device device = registry.require(registry.controlTarget(deviceId));
+		boolean reachable = fresh(device, clock.instant(), mqtt.activeSession());
+		ActiveRunResponse active = active(device.getDeviceId())
+				.map(run -> toActive(run, reachable ? device.getRemainingSeconds() : null)).orElse(null);
+		return new PumpStatusResponse(device.getDeviceId(), reachable, device.getPump(), device.getWater(),
+				device.getMode(), device.getStopReason(), reachable ? device.getRemainingSeconds() : null,
+				device.getLastStatusReceivedAt(), active, reachable ? null : "Waiting for live MQTT status");
 	}
 
 	@Override
-	public PumpStatusResponse startManual(Integer durationSeconds) {
-		if (durationSeconds != null && (durationSeconds < 1 || durationSeconds > props.maxRunSeconds())) {
-			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DURATION",
-					"durationSeconds phải từ 1 đến " + props.maxRunSeconds()
-							+ " giây (bỏ trống để bật đến khi bấm tắt).");
-		}
-
-		lock.lock();
-		try {
-			StartAttempt attempt = attemptStart(WateringSource.MANUAL, null, durationSeconds);
-			if (!attempt.started()) {
-				throw new ApiException(attempt.status(), attempt.code(), attempt.message());
-			}
-		} finally {
-			lock.unlock();
-		}
-		return getStatus();
+	@Transactional
+	public DeviceCommandResponse submit(String deviceId, Action action, Integer durationSeconds) {
+		String id = registry.controlTarget(deviceId);
+		Device device = devices.lockById(id).orElseThrow(DeviceRegistry::notFound);
+		return DeviceCommandResponse.from(queue(device, action, durationSeconds, WateringSource.MANUAL, null));
 	}
 
 	@Override
-	public PumpStatusResponse stopManual() {
-		lock.lock();
-		try {
-			Optional<WateringLog> running = logRepository.findFirstByStatus(WateringStatus.RUNNING);
-
-			String modeBefore;
-			if (running.isPresent()) {
-				modeBefore = running.get().getRestoreMode();
-			} else {
-				Esp32Result status = client.getStatus();
-				if (!status.accepted()) {
-					throw toApiException(classify(status));
-				}
-				modeBefore = status.mode();
-			}
-
-			Instant stopRequestedAt = clock.instant();
-			Esp32Result off = client.turnOff();
-			if (!off.accepted()) {
-				throw toApiException(classify(off));
-			}
-
-			running.ifPresent(run -> finishRun(run, StopReason.MANUAL_STOP, stopRequestedAt, null));
-			restoreMode(modeBefore);
-		} finally {
-			lock.unlock();
-		}
-		return getStatus();
+	@Transactional(readOnly = true)
+	public DeviceCommandResponse getCommand(String deviceId, String commandId) {
+		String id = registry.controlTarget(deviceId);
+		return DeviceCommandResponse.from(commands.findByDeviceIdAndCommandId(id, commandId)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "COMMAND_NOT_FOUND", "Command not found")));
 	}
 
 	@Override
-	public PumpStatusResponse setAutomatic() {
-		lock.lock();
-		try {
-			if (logRepository.existsByStatus(WateringStatus.RUNNING)) {
-				throw new ApiException(HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
-						"Đang có lượt tưới, hãy tắt bơm trước khi chuyển sang chế độ tự động.");
-			}
-			Esp32Result result = client.setAutomatic();
-			if (!result.accepted()) {
-				throw toApiException(classify(result));
-			}
-		} finally {
-			lock.unlock();
-		}
-		return getStatus();
-	}
-
-
-	@Override
+	@Transactional
 	public void startScheduled(WateringSchedule schedule) {
-		int duration = Math.min(schedule.getDurationSeconds(), props.maxRunSeconds());
-		lock.lock();
+		String id = schedule.getDeviceId();
+		Optional<Device> device = id == null ? Optional.empty() : devices.lockById(id);
+		if (device.isEmpty()) {
+			recordScheduleSkipped(schedule, "Schedule has no registered device");
+			return;
+		}
 		try {
-			StartAttempt attempt = attemptStart(WateringSource.SCHEDULE, schedule.getId(), duration);
-			if (attempt.started()) {
-				log.info("Scheduled watering #{} started for {}s", schedule.getId(), duration);
-			}
-		} catch (RuntimeException e) {
-			log.error("Scheduled watering #{} failed unexpectedly", schedule.getId(), e);
-		} finally {
-			lock.unlock();
+			queue(device.get(), Action.ON, schedule.getDurationSeconds(), WateringSource.SCHEDULE, schedule.getId());
+		} catch (ApiException e) {
+			recordScheduleSkipped(schedule, e.getMessage());
 		}
 	}
 
 	@Override
+	@Transactional
 	public void recordScheduleSkipped(WateringSchedule schedule, String reason) {
-		logRepository.save(WateringLog.rejected(
-				WateringSource.SCHEDULE, schedule.getId(), schedule.getDurationSeconds(),
-				clock.instant(), WateringStatus.SKIPPED, reason));
-		log.info("Scheduled watering #{} skipped: {}", schedule.getId(), reason);
+		runs.save(WateringLog.rejected(schedule.getDeviceId(), null, WateringSource.SCHEDULE, schedule.getId(),
+				schedule.getDurationSeconds(), clock.instant(), WateringStatus.SKIPPED, reason));
 	}
 
-	@Override
-	public void monitorActiveRun() {
-		if (!logRepository.existsByStatus(WateringStatus.RUNNING)) {
-			return;
-		}
-		lock.lock();
-		try {
-			logRepository.findFirstByStatus(WateringStatus.RUNNING).ifPresent(this::checkRun);
-		} finally {
-			lock.unlock();
-		}
-	}
-
-
-	private StartAttempt attemptStart(WateringSource source, Long scheduleId, Integer duration) {
+	private DeviceCommand queue(Device device, Action action, Integer duration, WateringSource source, Long scheduleId) {
 		Instant now = clock.instant();
-
-		if (logRepository.existsByStatus(WateringStatus.RUNNING)) {
-			return recordRejection(source, scheduleId, duration, now, new Rejection(
-					HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
-					"Đang có một lượt tưới khác, hãy tắt hoặc đợi lượt đó kết thúc.", WateringStatus.SKIPPED));
+		String id = device.getDeviceId();
+		int max = Math.min(properties.maxRunSeconds(), FIRMWARE_MAX_SECONDS);
+		if (action == Action.ON && duration != null && (duration < 1 || duration > max)) {
+			throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DURATION", "Duration must be 1–" + max + " seconds");
 		}
-
-		Esp32Result status = client.getStatus();
-		if (!status.accepted()) {
-			return recordRejection(source, scheduleId, duration, now, classify(status));
+		if (action == Action.ON && duration == null) duration = max;
+		if (action != Action.OFF && !fresh(device, now, mqtt.activeSession())) {
+			throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "DEVICE_OFFLINE", "No live status from ESP32");
 		}
-		Esp32PumpStatusDto device = status.body();
-
-		if (Boolean.TRUE.equals(device.pump())) {
-			return recordRejection(source, scheduleId, duration, now, new Rejection(
-					HttpStatus.CONFLICT, "PUMP_ALREADY_RUNNING",
-					"Bơm đang chạy (tự động theo độ ẩm đất hoặc được bật từ bên ngoài hệ thống).",
-					WateringStatus.SKIPPED));
+		if (action == Action.ON && (Boolean.TRUE.equals(device.getPump()) || active(id).isPresent())) {
+			throw new ApiException(HttpStatus.CONFLICT, "PUMP_ALREADY_RUNNING", "A watering run is already active");
 		}
-		if (Boolean.FALSE.equals(device.waterAvailable())) {
-			notificationService.notifyWaterEmpty();
-			return recordRejection(source, scheduleId, duration, now, new Rejection(
-					HttpStatus.CONFLICT, "WATER_EMPTY", WATER_EMPTY_MESSAGE, WateringStatus.SKIPPED));
-		}
-
-		String modeBefore = device.mode();
-		WateringLog run;
-		try {
-			run = logRepository.saveAndFlush(
-					WateringLog.running(source, scheduleId, duration, now, modeBefore));
-		} catch (DataIntegrityViolationException e) {
-			return recordRejection(source, scheduleId, duration, now, new Rejection(
-					HttpStatus.CONFLICT, "RUN_IN_PROGRESS",
-					"Đang có một lượt tưới khác, hãy tắt hoặc đợi lượt đó kết thúc.", WateringStatus.SKIPPED));
-		}
-
-		Esp32Result on = client.turnOn();
-		if (on.accepted()) {
-			log.info("Pump on ({}), requested={}s, previous mode={}", source, duration, modeBefore);
-			return StartAttempt.ok();
-		}
-
-		Rejection rejection = classify(on);
-		if ("WATER_EMPTY".equals(rejection.code())) {
-			notificationService.notifyWaterEmpty();
-		}
-		run.reject(rejection.logStatus(), rejection.message(), clock.instant());
-		logRepository.save(run);
-		log.warn("Pump on ({}) rejected: {} - {}", source, rejection.code(), rejection.message());
-		if (on.reachable()) {
-			restoreMode(modeBefore);
-		}
-		return StartAttempt.rejected(rejection);
-	}
-
-	private StartAttempt recordRejection(WateringSource source, Long scheduleId, Integer duration,
-			Instant now, Rejection rejection) {
-		logRepository.save(WateringLog.rejected(
-				source, scheduleId, duration, now, rejection.logStatus(), rejection.message()));
-		log.warn("Watering ({}) not started: {} - {}", source, rejection.code(), rejection.message());
-		return StartAttempt.rejected(rejection);
-	}
-
-
-	private void checkRun(WateringLog run) {
-		Instant now = clock.instant();
-
-		if (!run.getId().equals(polledRunId)) {
-			polledRunId = run.getId();
-			lastPollAt = now;
-		}
-
-		Instant deadline = deadline(run);
-		if (!now.isBefore(deadline)) {
-			Integer requested = run.getRequestedDurationSeconds();
-			boolean byDuration = requested != null && requested <= props.maxRunSeconds();
-			stopRun(run, byDuration ? StopReason.DURATION_REACHED : StopReason.MAX_RUN_TIME, deadline);
-			return;
-		}
-
-		if (Duration.between(lastPollAt, now).toSeconds() < props.statusPollSeconds()) {
-			return;
-		}
-		lastPollAt = now;
-
-		Esp32Result status = client.getStatus();
-		if (!status.accepted()) {
-			checkWaterFromDatabase(run, now);
-			return;
-		}
-
-		Esp32PumpStatusDto device = status.body();
-		boolean waterEmpty = Boolean.FALSE.equals(device.waterAvailable());
-
-		if (!Boolean.TRUE.equals(device.pump())) {
-			long elapsed = Duration.between(run.getStartedAt(), now).toSeconds();
-			StopReason reason;
-			String message = null;
-			if (waterEmpty) {
-				reason = StopReason.WATER_EMPTY;
-				message = WATER_EMPTY_MESSAGE;
-			} else if (elapsed >= props.maxRunSeconds() - props.statusPollSeconds()) {
-				reason = StopReason.MAX_RUN_TIME;
+		commands.findFirstByDeviceIdAndStateIn(id, IN_FLIGHT).ifPresent(previous -> {
+			if (!now.isBefore(previous.getExpiresAt())) {
+				expire(previous);
+			} else if (action == Action.OFF) {
+				previous.supersede();
 			} else {
-				reason = StopReason.DEVICE_STOPPED;
-				Integer requested = run.getRequestedDurationSeconds();
-				if (requested != null && elapsed + 3 < requested) {
-					message = "ESP32 tự dừng bơm sau khoảng " + elapsed
-							+ " giây, sớm hơn thời lượng đã đặt. Kiểm tra PUMP_MAX_RUN_TIME trong firmware.";
-				}
+				throw new ApiException(HttpStatus.CONFLICT, "COMMAND_IN_PROGRESS", "A pump command is still pending");
 			}
-			finishRun(run, reason, now, message);
-			if (waterEmpty) {
-				notificationService.notifyWaterEmpty();
-			}
-			restoreMode(run.getRestoreMode());
-			return;
-		}
+			commands.flush();
+		});
+		return commands.save(new DeviceCommand(UUID.randomUUID().toString(), id, action, duration, source, scheduleId,
+				now, now.plusSeconds(COMMAND_TTL_SECONDS).truncatedTo(ChronoUnit.SECONDS)));
+	}
 
-		if (waterEmpty) {
-			stopRun(run, StopReason.WATER_EMPTY, now);
+	@Scheduled(fixedDelayString = "${mqtt.dispatch-interval-ms:300}")
+	public void dispatchCommands() {
+		for (DeviceCommand candidate : commands.findTop32ByStateInAndNextAttemptAtLessThanEqualOrderByNextAttemptAt(
+				IN_FLIGHT, clock.instant())) {
+			Integer attempt = transactions.execute(transaction -> reserveAttempt(candidate));
+			if (attempt != null) {
+				transactions.executeWithoutResult(transaction -> publishAttempt(candidate, attempt));
+			}
 		}
 	}
 
-	private void checkWaterFromDatabase(WateringLog run, Instant now) {
-		sensorReadingRepository.findTopByOrderByRecordedAtDesc().ifPresent(reading -> {
-			Short water = reading.getWaterStatus();
-			if (water != null && water.intValue() == 0
-					&& reading.getRecordedAt().isAfter(run.getStartedAt())) {
-				log.warn("Cloud telemetry reports empty water tank during run #{}", run.getId());
-				stopRun(run, StopReason.WATER_EMPTY, now);
+	private Integer reserveAttempt(DeviceCommand candidate) {
+		Device device = devices.lockById(candidate.getDeviceId()).orElseThrow(DeviceRegistry::notFound);
+		DeviceCommand command = commands.findById(candidate.getCommandId()).orElseThrow();
+		Instant now = clock.instant();
+		if (!command.inFlight() || now.isBefore(command.getNextAttemptAt())) return null;
+		if (!now.isBefore(command.getExpiresAt())) {
+			expire(command);
+			return null;
+		}
+		String session = mqtt.activeSession();
+		if (session == null || (command.getAction() != Action.OFF && !fresh(device, now, session))) {
+			command.defer(now.plusSeconds(1));
+			return null;
+		}
+		Instant next = command.getAttempts() + 1 >= MAX_ATTEMPTS
+				? command.getExpiresAt() : now.plusSeconds(RETRY_SECONDS);
+		command.reserveAttempt(now, next);
+		return command.getAttempts();
+	}
+
+	private void publishAttempt(DeviceCommand candidate, int attempt) {
+		Device device = devices.lockById(candidate.getDeviceId()).orElseThrow(DeviceRegistry::notFound);
+		DeviceCommand command = commands.findById(candidate.getCommandId()).orElseThrow();
+		Instant now = clock.instant();
+		String session = mqtt.activeSession();
+		if (!command.inFlight() || command.getAttempts() != attempt || !now.isBefore(command.getExpiresAt())
+				|| session == null || (command.getAction() != Action.OFF && !fresh(device, now, session))) return;
+		try {
+			mqtt.publish(command, session);
+			command.published();
+		} catch (MqttException e) {
+			log.warn("MQTT delivery of {} is uncertain: {}", command.getCommandId(), e.getMessage());
+		}
+	}
+
+	private void expire(DeviceCommand command) {
+		command.expire();
+		if (command.getAction() == Action.ON && command.getState() == State.EXPIRED) {
+			recordFailedStart(command, command.getMessage(), clock.instant());
+		}
+	}
+
+	@EventListener
+	@Transactional
+	public void onAck(Ack ack) {
+		devices.lockById(ack.deviceId()).ifPresent(device ->
+				commands.findByDeviceIdAndCommandId(ack.deviceId(), ack.commandId())
+						.filter(command -> command.getFirstSentAt() != null && command.getAcknowledgedAt() == null)
+						.ifPresent(command -> applyAck(command, ack)));
+	}
+
+	private void applyAck(DeviceCommand command, Ack ack) {
+		boolean current = command.getState() != State.SUPERSEDED
+				&& commands.findFirstByDeviceIdOrderByCreatedAtDesc(ack.deviceId())
+						.map(latest -> latest.getCommandId().equals(ack.commandId())).orElse(false);
+		command.acknowledge(ack.receivedAt(), ack.accepted(), ack.code(), ack.message(), ack.pump(), ack.water(), ack.mode());
+		if (command.getAction() == Action.ON && ack.accepted()) {
+			recordStarted(command, ack, current);
+		} else if (command.getAction() == Action.ON && command.getState() == State.REJECTED) {
+			recordFailedStart(command, ack.code() + ": " + ack.message(), ack.receivedAt());
+		}
+		if ("WATER_EMPTY".equals(ack.code())) notifications.notifyWaterEmpty(ack.deviceId());
+	}
+
+	private void recordStarted(DeviceCommand command, Ack ack, boolean current) {
+		if (runs.existsByCommandId(command.getCommandId())) return;
+		// Duplicate ACKs contain the current relay state and may arrive after the run ended.
+		Instant started = command.getAttempts() == 1 && !ack.duplicate() ? ack.receivedAt() : command.getFirstSentAt();
+		WateringLog run = WateringLog.running(ack.deviceId(), command.getCommandId(), command.getSource(),
+				command.getScheduleId(), command.getDurationSeconds(), started);
+		if (!current || active(ack.deviceId()).isPresent()) {
+			run.markUnconfirmedEnd(null, ack.receivedAt(), "Start confirmed after a newer command or run");
+		} else if (ack.duplicate() && (!ack.pump() || !"manual_on".equals(ack.mode()))) {
+			run.markUnconfirmedEnd(null, ack.receivedAt(), "Start confirmed; end time is unknown");
+		}
+		runs.save(run);
+	}
+
+	private void recordFailedStart(DeviceCommand command, String message, Instant at) {
+		if (!runs.existsByCommandId(command.getCommandId())) {
+			runs.save(WateringLog.rejected(command.getDeviceId(), command.getCommandId(), command.getSource(),
+					command.getScheduleId(), command.getDurationSeconds(), at, WateringStatus.SKIPPED, message));
+		}
+	}
+
+	@EventListener
+	@Transactional
+	public void onStatus(Status status) {
+		if (status.retained() && status.online()) return;
+		devices.lockById(status.deviceId()).ifPresent(device -> {
+			boolean wasFresh = fresh(device, status.receivedAt(), status.session());
+			Boolean previousPump = device.getPump();
+			Boolean previousWater = device.getWater();
+			device.observe(status.session(), status.receivedAt(), status.online(), status.pump(), status.water(),
+					status.mode(), status.stopReason(), status.remainingSeconds());
+			if (!status.online()) return;
+			if (Boolean.FALSE.equals(status.water()) && (!wasFresh || !Boolean.FALSE.equals(previousWater))) {
+				notifications.notifyWaterEmpty(status.deviceId());
+			}
+			Optional<WateringLog> active = active(status.deviceId());
+			if (active.isPresent()) {
+				WateringLog run = active.get();
+				if ("BOOT".equals(status.stopReason())) {
+					run.markUnconfirmedEnd(StopReason.DEVICE_RESTARTED, status.receivedAt(),
+							"ESP32 restarted; end time is unknown");
+				} else if (!Boolean.TRUE.equals(status.pump())) {
+					StopReason reason = stopReason(status.stopReason());
+					if (wasFresh) {
+						run.finish(reason, status.receivedAt(), null);
+					} else {
+						run.markUnconfirmedEnd(reason, status.receivedAt(), "Stop observed after a gap; end time is unknown");
+					}
+				}
+			} else if (wasFresh && Boolean.FALSE.equals(previousPump)
+					&& Boolean.TRUE.equals(status.pump()) && "automatic".equals(status.mode())) {
+				runs.save(WateringLog.running(status.deviceId(), null, WateringSource.AUTO, null, null, status.receivedAt()));
 			}
 		});
 	}
 
-	private void stopRun(WateringLog run, StopReason reason, Instant endedAt) {
-		Esp32Result off = client.turnOff();
-		if (off.accepted()) {
-			finishRun(run, reason, endedAt, reason == StopReason.WATER_EMPTY ? WATER_EMPTY_MESSAGE : null);
-			if (reason == StopReason.WATER_EMPTY) {
-				notificationService.notifyWaterEmpty();
-			}
-			restoreMode(run.getRestoreMode());
-			return;
-		}
-
-		long overdueSeconds = Duration.between(deadline(run), clock.instant()).toSeconds();
-		log.warn("Cannot stop pump for run #{} ({}): {}", run.getId(), reason, off.deviceMessage());
-		if (overdueSeconds >= props.stopGraceSeconds()) {
-			String message = "Không gọi được lệnh tắt tới ESP32; bơm sẽ tự dừng theo giới hạn của firmware.";
-			finishRun(run, StopReason.DEVICE_UNREACHABLE, clock.instant(), message);
-			notificationService.notifyDeviceError(
-					"Không kết nối được ESP32 để tắt bơm. Hãy kiểm tra thiết bị.");
+	@Override
+	public void monitorActiveRun() {
+		Instant now = clock.instant();
+		Instant cutoff = now.minusSeconds(FIRMWARE_MAX_SECONDS + properties.stopGraceSeconds());
+		for (WateringLog run : runs.findByDeviceIdIsNotNullAndStatusAndStartedAtBefore(WateringStatus.RUNNING, cutoff)) {
+			transactions.executeWithoutResult(transaction -> {
+				devices.lockById(run.getDeviceId()).orElseThrow(DeviceRegistry::notFound);
+				runs.findById(run.getId()).filter(current -> current.getStatus() == WateringStatus.RUNNING)
+						.ifPresent(current -> {
+							current.markUnconfirmedEnd(StopReason.DEVICE_UNREACHABLE, now, "No stop status received from ESP32");
+							notifications.notifyDeviceError(run.getDeviceId(), "No stop status received from ESP32");
+						});
+			});
 		}
 	}
 
-	private void finishRun(WateringLog run, StopReason reason, Instant endedAt, String message) {
-		run.finish(reason, endedAt, message);
-		logRepository.save(run);
-		log.info("Run #{} finished: reason={}, actual={}s",
-				run.getId(), reason, run.getActualDurationSeconds());
+	private Optional<WateringLog> active(String id) {
+		return runs.findFirstByDeviceIdAndStatus(id, WateringStatus.RUNNING);
 	}
 
-	private void restoreMode(String modeBefore) {
-		if (!MODE_AUTOMATIC.equals(modeBefore)) {
-			return;
-		}
-		Esp32Result result = client.setAutomatic();
-		if (!result.accepted()) {
-			log.warn("Cannot restore automatic mode: {}", result.deviceMessage());
-			notificationService.notifyDeviceError(
-					"Không thể trả ESP32 về chế độ tự động. Hãy bấm nút chế độ tự động.");
-		}
+	private boolean fresh(Device device, Instant now, String session) {
+		return session != null && session.equals(device.getMqttSession()) && device.isOnline()
+				&& device.getLastStatusReceivedAt() != null
+				&& device.getLastStatusReceivedAt().plusSeconds(STATUS_FRESH_SECONDS).isAfter(now);
 	}
 
-
-	private Instant deadline(WateringLog run) {
-		Integer requested = run.getRequestedDurationSeconds();
-		int seconds = requested == null
-				? props.maxRunSeconds()
-				: Math.min(requested, props.maxRunSeconds());
-		return run.getStartedAt().plusSeconds(seconds);
+	private ActiveRunResponse toActive(WateringLog run, Integer remaining) {
+		int duration = run.getRequestedDurationSeconds() == null ? FIRMWARE_MAX_SECONDS : run.getRequestedDurationSeconds();
+		Instant deadline = run.getStartedAt().plusSeconds(duration);
+		long seconds = remaining == null ? Math.max(0, Duration.between(clock.instant(), deadline).toSeconds()) : remaining;
+		return new ActiveRunResponse(run.getId(), run.getSource(), run.getStartedAt(), run.getRequestedDurationSeconds(),
+				false, deadline, seconds);
 	}
 
-	private ActiveRunResponse toActive(WateringLog run) {
-		Instant autoStopAt = deadline(run);
-		long remaining = Math.max(0, Duration.between(clock.instant(), autoStopAt).toSeconds());
-		return new ActiveRunResponse(
-				run.getId(),
-				run.getSource(),
-				run.getStartedAt(),
-				run.getRequestedDurationSeconds(),
-				run.getRequestedDurationSeconds() == null,
-				autoStopAt,
-				remaining);
-	}
-
-	private Rejection classify(Esp32Result result) {
-		if (!result.reachable()) {
-			return new Rejection(HttpStatus.BAD_GATEWAY, "DEVICE_UNREACHABLE",
-					"Không kết nối được tới ESP32, hãy kiểm tra thiết bị và địa chỉ IP.", WateringStatus.FAILED);
-		}
-		if (result.httpStatus() == 401) {
-			return new Rejection(HttpStatus.BAD_GATEWAY, "DEVICE_UNAUTHORIZED",
-					"ESP32 từ chối X-API-Key, hãy kiểm tra ESP32_API_KEY.", WateringStatus.FAILED);
-		}
-		String deviceMessage = result.deviceMessage();
-		String lower = deviceMessage == null ? "" : deviceMessage.toLowerCase(Locale.ROOT);
-		if (result.httpStatus() == 409) {
-			if (lower.contains("empty")) {
-				return new Rejection(HttpStatus.CONFLICT, "WATER_EMPTY",
-						WATER_EMPTY_MESSAGE, WateringStatus.SKIPPED);
-			}
-			if (lower.contains("cooling")) {
-				return new Rejection(HttpStatus.CONFLICT, "COOLING_DOWN",
-						"Bơm đang nghỉ giữa hai lần chạy, thử lại sau khoảng "
-								+ props.cooldownSeconds() + " giây.", WateringStatus.SKIPPED);
-			}
-			return new Rejection(HttpStatus.CONFLICT, "DEVICE_REJECTED",
-					"ESP32 từ chối lệnh: " + deviceMessage, WateringStatus.SKIPPED);
-		}
-		return new Rejection(HttpStatus.BAD_GATEWAY, "DEVICE_ERROR",
-				"ESP32 trả về lỗi HTTP " + result.httpStatus() + ".", WateringStatus.FAILED);
-	}
-
-	private ApiException toApiException(Rejection rejection) {
-		return new ApiException(rejection.http(), rejection.code(), rejection.message());
-	}
-
-	private record Rejection(HttpStatus http, String code, String message, WateringStatus logStatus) {
-	}
-
-	private record StartAttempt(boolean started, HttpStatus status, String code, String message) {
-
-		static StartAttempt ok() {
-			return new StartAttempt(true, null, null, null);
-		}
-
-		static StartAttempt rejected(Rejection rejection) {
-			return new StartAttempt(false, rejection.http(), rejection.code(), rejection.message());
-		}
+	private StopReason stopReason(String reason) {
+		if (reason == null) return StopReason.DEVICE_STOPPED;
+		return switch (reason) {
+			case "MANUAL_OFF" -> StopReason.MANUAL_STOP;
+			case "DURATION_REACHED" -> StopReason.DURATION_REACHED;
+			case "WATER_EMPTY" -> StopReason.WATER_EMPTY;
+			case "MAX_RUN_TIME" -> StopReason.MAX_RUN_TIME;
+			case "SOIL_TARGET_REACHED" -> StopReason.SOIL_TARGET_REACHED;
+			case "BOOT" -> StopReason.DEVICE_RESTARTED;
+			default -> StopReason.DEVICE_STOPPED;
+		};
 	}
 }

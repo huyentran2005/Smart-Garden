@@ -153,8 +153,8 @@ Hai tham số `from` và `to` đều bắt buộc. Khoảng ngày gồm cả hai
   "summary": {
     "temperature": { "min": 21.5, "avg": 27.1, "max": 34.1 },
     "airHumidity": { "min": 48.0, "avg": 70.4, "max": 95.0 },
-    "soil":        { "min": 22.0, "avg": 44.9, "max": 78.0 },
-    "light":       { "min": 0.0,  "avg": 8800.2, "max": 54000.0 }
+    "soil": { "min": 22.0, "avg": 44.9, "max": 78.0 },
+    "light": { "min": 0.0, "avg": 8800.2, "max": 54005.0 }
   },
   "series": [
     { "time": "2026-11-19T17:00:00Z", "temperature": 27.1, "airHumidity": 70.4, "soil": 44.9, "light": 8800.2, "samples": 4320 }
