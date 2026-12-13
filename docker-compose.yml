@@ -12,7 +12,28 @@ services:
       - "${DB_PORT:?}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  db-migrate:
+    image: postgres:16-alpine
+    profiles: ["setup"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${DB_NAME:?}
+      PGUSER: ${DB_USER:?}
+      PGPASSWORD: ${DB_PASSWORD:?}
+    entrypoint: ["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/bootstrap.sql"]
+    volumes:
+      - ./db/bootstrap.sql:/migrations/bootstrap.sql:ro
+      - ./db/init:/migrations/base:ro
+      - ./smart-garden-backend/src/main/resources/db:/migrations/backend:ro
 
   hivemq:
     image: hivemq/hivemq-ce:latest
