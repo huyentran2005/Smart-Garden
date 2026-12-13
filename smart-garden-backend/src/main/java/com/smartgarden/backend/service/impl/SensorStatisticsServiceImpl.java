@@ -9,6 +9,7 @@ import com.smartgarden.backend.dto.SensorSummary;
 import com.smartgarden.backend.exception.ApiException;
 import com.smartgarden.backend.repository.SensorStatisticsRepository;
 import com.smartgarden.backend.service.SensorStatisticsService;
+import com.smartgarden.backend.service.DeviceRegistry;
 import com.smartgarden.backend.util.DateRange;
 import com.smartgarden.backend.util.DateRangeResolver;
 import org.springframework.http.HttpStatus;
@@ -27,25 +28,28 @@ public class SensorStatisticsServiceImpl implements SensorStatisticsService {
 	private final DateRangeResolver rangeResolver;
 	private final StatisticsProperties properties;
 	private final ZoneId zone;
+	private final DeviceRegistry registry;
 
 	public SensorStatisticsServiceImpl(
 			SensorStatisticsRepository repository,
 			DateRangeResolver rangeResolver,
 			StatisticsProperties properties,
-			ZoneId zone) {
+			ZoneId zone, DeviceRegistry registry) {
 		this.repository = repository;
 		this.rangeResolver = rangeResolver;
 		this.properties = properties;
 		this.zone = zone;
+		this.registry = registry;
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public SensorStatisticsResponse getStatistics(LocalDate from, LocalDate to, Granularity requested) {
+	public SensorStatisticsResponse getStatistics(String deviceId, LocalDate from, LocalDate to, Granularity requested) {
+		String target = registry.scope(deviceId);
 		DateRange range = rangeResolver.resolve(from, to);
 		Granularity granularity = chooseGranularity(range, requested);
 
-		Object[] summaryRow = repository.summary(range.start(), range.end());
+		Object[] summaryRow = repository.summary(target, range.start(), range.end());
 		SensorSummary summary = new SensorSummary(
 				metric(summaryRow, 0),
 				metric(summaryRow, 3),
@@ -54,7 +58,7 @@ public class SensorStatisticsServiceImpl implements SensorStatisticsService {
 		long sampleCount = toLong(summaryRow[12]);
 
 		List<SensorSeriesPoint> series = repository
-				.series(range.start(), range.end(), granularity, zone.getId()).stream()
+				.series(target, range.start(), range.end(), granularity, zone.getId()).stream()
 				.map(row -> new SensorSeriesPoint(
 						Instant.ofEpochSecond(toLong(row[0])),
 						round(row[1]), round(row[2]), round(row[3]), round(row[4]),

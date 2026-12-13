@@ -19,6 +19,9 @@ public class Notification {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Column(name = "device_id", length = 32)
+	private String deviceId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "type", nullable = false, length = 30)
 	private NotificationType type;
@@ -35,7 +38,8 @@ public class Notification {
 	protected Notification() {
 	}
 
-	public Notification(NotificationType type, String message, Instant createdAt) {
+	public Notification(String deviceId, NotificationType type, String message, Instant createdAt) {
+		this.deviceId = deviceId;
 		this.type = type;
 		this.message = message.length() > 255 ? message.substring(0, 255) : message;
 		this.createdAt = createdAt;

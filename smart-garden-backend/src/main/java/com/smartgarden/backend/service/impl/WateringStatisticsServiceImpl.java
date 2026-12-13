@@ -12,6 +12,7 @@ import com.smartgarden.backend.entity.WateringStatus;
 import com.smartgarden.backend.repository.SensorStatisticsRepository;
 import com.smartgarden.backend.repository.WateringLogRepository;
 import com.smartgarden.backend.service.WateringStatisticsService;
+import com.smartgarden.backend.service.DeviceRegistry;
 import com.smartgarden.backend.util.DateRange;
 import com.smartgarden.backend.util.DateRangeResolver;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ public class WateringStatisticsServiceImpl implements WateringStatisticsService 
 	private final PumpProperties pumpProperties;
 	private final Clock clock;
 	private final ZoneId zone;
+	private final DeviceRegistry registry;
 
 	public WateringStatisticsServiceImpl(
 			WateringLogRepository logRepository,
@@ -47,20 +49,21 @@ public class WateringStatisticsServiceImpl implements WateringStatisticsService 
 			DateRangeResolver rangeResolver,
 			PumpProperties pumpProperties,
 			Clock clock,
-			ZoneId zone) {
+			ZoneId zone, DeviceRegistry registry) {
 		this.logRepository = logRepository;
 		this.sensorStatisticsRepository = sensorStatisticsRepository;
 		this.rangeResolver = rangeResolver;
 		this.pumpProperties = pumpProperties;
 		this.clock = clock;
 		this.zone = zone;
+		this.registry = registry;
 	}
 
 	@Override
 	@Transactional(readOnly = true)
-	public WateringStatisticsResponse getStatistics(LocalDate from, LocalDate to) {
+	public WateringStatisticsResponse getStatistics(String deviceId, LocalDate from, LocalDate to) {
 		DateRange range = rangeResolver.resolve(from, to);
-		List<Run> runs = collectRuns(range, false);
+		List<Run> runs = collectRuns(registry.scope(deviceId), range, false);
 
 		Map<LocalDate, EnumMap<WateringSource, long[]>> perDay = new LinkedHashMap<>();
 		for (int i = 0; i < range.days(); i++) {
@@ -95,9 +98,9 @@ public class WateringStatisticsServiceImpl implements WateringStatisticsService 
 
 	@Override
 	@Transactional(readOnly = true)
-	public List<WateringRunResponse> getHistory(LocalDate from, LocalDate to, boolean includeAttempts) {
+	public List<WateringRunResponse> getHistory(String deviceId, LocalDate from, LocalDate to, boolean includeAttempts) {
 		DateRange range = rangeResolver.resolve(from, to);
-		return collectRuns(range, includeAttempts).stream()
+		return collectRuns(registry.scope(deviceId), range, includeAttempts).stream()
 				.sorted(Comparator.comparing(Run::startedAt).reversed())
 				.limit(MAX_HISTORY_ROWS)
 				.map(run -> new WateringRunResponse(
@@ -120,15 +123,15 @@ public class WateringStatisticsServiceImpl implements WateringStatisticsService 
 			String message) {
 	}
 
-	private List<Run> collectRuns(DateRange range, boolean includeAttempts) {
+	private List<Run> collectRuns(String deviceId, DateRange range, boolean includeAttempts) {
 		Instant now = clock.instant();
 		long marginSeconds = pumpProperties.sampleIntervalSeconds();
 
 		List<WateringStatus> wanted = includeAttempts
 				? List.of(WateringStatus.RUNNING, WateringStatus.FINISHED, WateringStatus.SKIPPED, WateringStatus.FAILED)
 				: List.of(WateringStatus.RUNNING, WateringStatus.FINISHED);
-		List<WateringLog> logs = logRepository.findByStartedAtGreaterThanEqualAndStartedAtLessThanAndStatusIn(
-				range.start().minus(Duration.ofDays(1)), range.end(), wanted);
+		List<WateringLog> logs = logRepository.findByDeviceIdAndStartedAtGreaterThanEqualAndStartedAtLessThanAndStatusIn(
+				deviceId, range.start().minus(Duration.ofDays(1)), range.end(), wanted);
 
 		List<Run> runs = new ArrayList<>();
 		List<Instant[]> controlledIntervals = new ArrayList<>();
@@ -143,15 +146,17 @@ public class WateringStatisticsServiceImpl implements WateringStatisticsService 
 			if (entry.getStartedAt().isBefore(range.start())) {
 				continue;
 			}
-			long seconds = ran ? Math.max(0, Duration.between(entry.getStartedAt(), end).toSeconds()) : 0;
+			long seconds = entry.durationAt(now);
 			runs.add(new Run(
 					entry.getId(), entry.getSource(), entry.getStatus().name(),
 					entry.getStartedAt(), entry.getEndedAt(), seconds,
-					entry.getStopReason(), entry.getScheduleId(), false, entry.getMessage()));
+					entry.getStopReason(), entry.getScheduleId(), deviceId != null, entry.getMessage()));
 		}
 
+		if (deviceId != null) return runs;
+
 		long maxSeconds = (long) pumpProperties.maxRunSeconds() + pumpProperties.sampleIntervalSeconds();
-		for (Object[] row : sensorStatisticsRepository.pumpRuns(range.start(), range.end())) {
+		for (Object[] row : sensorStatisticsRepository.legacyPumpRuns(range.start(), range.end())) {
 			Instant started = Instant.ofEpochSecond(((Number) row[0]).longValue());
 			Instant lastOn = Instant.ofEpochSecond(((Number) row[1]).longValue());
 			Instant ended = row[2] != null

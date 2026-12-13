@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 @RestController
-@RequestMapping("/api/notifications")
+@RequestMapping({"/api/notifications", "/api/devices/{deviceId}/notifications"})
 public class NotificationController {
 
 	private final NotificationService notificationService;
@@ -23,17 +23,18 @@ public class NotificationController {
 	}
 
 	@GetMapping
-	public List<NotificationResponse> list(@RequestParam(defaultValue = "false") boolean unreadOnly) {
-		return notificationService.list(unreadOnly);
+	public List<NotificationResponse> list(@PathVariable(required = false) String deviceId,
+			@RequestParam(defaultValue = "false") boolean unreadOnly) {
+		return notificationService.list(deviceId, unreadOnly);
 	}
 
 	@PostMapping("/{id}/read")
-	public NotificationResponse markRead(@PathVariable Long id) {
-		return notificationService.markRead(id);
+	public NotificationResponse markRead(@PathVariable(required = false) String deviceId, @PathVariable Long id) {
+		return notificationService.markRead(deviceId, id);
 	}
 
 	@PostMapping("/read-all")
-	public Map<String, Integer> markAllRead() {
-		return Map.of("updated", notificationService.markAllRead());
+	public Map<String, Integer> markAllRead(@PathVariable(required = false) String deviceId) {
+		return Map.of("updated", notificationService.markAllRead(deviceId));
 	}
 }

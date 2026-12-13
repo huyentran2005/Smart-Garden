@@ -6,15 +6,13 @@ import java.util.List;
 
 public interface NotificationService {
 
-	void notifyWaterEmpty();
+	void notifyWaterEmpty(String deviceId);
 
-	void notifySoilMoistureLow();
+	void notifyDeviceError(String deviceId, String message);
 
-	void notifyDeviceError(String message);
+	List<NotificationResponse> list(String deviceId, boolean unreadOnly);
 
-	List<NotificationResponse> list(boolean unreadOnly);
+	NotificationResponse markRead(String deviceId, Long id);
 
-	NotificationResponse markRead(Long id);
-
-	int markAllRead();
+	int markAllRead(String deviceId);
 }

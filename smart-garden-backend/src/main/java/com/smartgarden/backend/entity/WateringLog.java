@@ -22,6 +22,12 @@ public class WateringLog {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Column(name = "device_id", length = 32)
+	private String deviceId;
+
+	@Column(name = "command_id", length = 36)
+	private String commandId;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "source", nullable = false, length = 20)
 	private WateringSource source;
@@ -49,30 +55,30 @@ public class WateringLog {
 	@Column(name = "stop_reason", length = 30)
 	private StopReason stopReason;
 
-	@Column(name = "restore_mode", length = 20)
-	private String restoreMode;
-
 	@Column(name = "message", length = MESSAGE_MAX_LENGTH)
 	private String message;
 
 	protected WateringLog() {
 	}
 
-	public static WateringLog running(WateringSource source, Long scheduleId,
-			Integer requestedDurationSeconds, Instant startedAt, String restoreMode) {
+	public static WateringLog running(String deviceId, String commandId, WateringSource source,
+			Long scheduleId, Integer requestedDurationSeconds, Instant startedAt) {
 		WateringLog log = new WateringLog();
+		log.deviceId = deviceId;
+		log.commandId = commandId;
 		log.source = source;
 		log.scheduleId = scheduleId;
 		log.status = WateringStatus.RUNNING;
 		log.requestedDurationSeconds = requestedDurationSeconds;
 		log.startedAt = startedAt;
-		log.restoreMode = restoreMode;
 		return log;
 	}
 
-	public static WateringLog rejected(WateringSource source, Long scheduleId,
+	public static WateringLog rejected(String deviceId, String commandId, WateringSource source, Long scheduleId,
 			Integer requestedDurationSeconds, Instant at, WateringStatus status, String message) {
 		WateringLog log = new WateringLog();
+		log.deviceId = deviceId;
+		log.commandId = commandId;
 		log.source = source;
 		log.scheduleId = scheduleId;
 		log.requestedDurationSeconds = requestedDurationSeconds;
@@ -107,6 +113,7 @@ public class WateringLog {
 	}
 
 	public Long getId() { return id; }
+	public String getDeviceId() { return deviceId; }
 	public WateringSource getSource() { return source; }
 	public Long getScheduleId() { return scheduleId; }
 	public WateringStatus getStatus() { return status; }
@@ -115,6 +122,18 @@ public class WateringLog {
 	public Instant getEndedAt() { return endedAt; }
 	public Integer getActualDurationSeconds() { return actualDurationSeconds; }
 	public StopReason getStopReason() { return stopReason; }
-	public String getRestoreMode() { return restoreMode; }
 	public String getMessage() { return message; }
+
+	public long durationAt(Instant now) {
+		if (status != WateringStatus.RUNNING && status != WateringStatus.FINISHED) return 0;
+		return Math.max(0, Duration.between(startedAt, endedAt == null ? now : endedAt).toSeconds());
+	}
+
+	public void markUnconfirmedEnd(StopReason reason, Instant observedAt, String message) {
+		status = WateringStatus.FAILED;
+		stopReason = reason;
+		endedAt = observedAt;
+		actualDurationSeconds = null;
+		setMessage(message);
+	}
 }

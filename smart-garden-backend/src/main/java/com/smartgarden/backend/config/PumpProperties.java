@@ -6,7 +6,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record PumpProperties(
 		int maxRunSeconds,
 		int cooldownSeconds,
-		int statusPollSeconds,
 		int sampleIntervalSeconds,
 		int stopGraceSeconds) {
 }
