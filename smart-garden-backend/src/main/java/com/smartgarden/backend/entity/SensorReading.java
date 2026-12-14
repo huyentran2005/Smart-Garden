@@ -2,6 +2,8 @@ package com.smartgarden.backend.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -12,8 +14,12 @@ import java.time.Instant;
 public class SensorReading {
 
 	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	@Column(name = "entry_id", nullable = false)
 	private Long entryId;
+
+	@Column(name = "device_id", length = 32)
+	private String deviceId;
 
 	@Column(name = "recorded_at", nullable = false)
 	private Instant recordedAt;
@@ -33,18 +39,22 @@ public class SensorReading {
 	@Column(name = "pump_status")
 	private Short pumpStatus;
 
+	@Column(name = "water_status")
+	private Short waterStatus;
+
 	protected SensorReading() {
 	}
 
-	public SensorReading(Long entryId, Instant recordedAt, Double temperature,
-			Double airHumidity, Double soil, Double light, Short pumpStatus) {
-		this.entryId = entryId;
+	public SensorReading(String deviceId, Instant recordedAt, Double temperature,
+			Double airHumidity, Double soil, Double light, Short pumpStatus, Short waterStatus) {
+		this.deviceId = deviceId;
 		this.recordedAt = recordedAt;
 		this.temperature = temperature;
 		this.airHumidity = airHumidity;
 		this.soil = soil;
 		this.light = light;
 		this.pumpStatus = pumpStatus;
+		this.waterStatus = waterStatus;
 	}
 
 	public Long getEntryId() { return entryId; }
@@ -54,4 +64,5 @@ public class SensorReading {
 	public Double getSoil() { return soil; }
 	public Double getLight() { return light; }
 	public Short getPumpStatus() { return pumpStatus; }
+	public Short getWaterStatus() { return waterStatus; }
 }

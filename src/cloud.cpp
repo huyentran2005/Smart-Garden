@@ -4,55 +4,132 @@
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <PubSubClient.h>
+#include <ArduinoJson.h>
+#include <time.h>
+#include "pump_control.h"
+#include "mqtt_command.h"
+#include "command_history.h"
 
 static bool fsReady = false;
 static unsigned long lastSend = 0;
 static unsigned long lastRetry = 0;
 static unsigned long lastQueueCheck = 0;
 
+static bool ensureOfflineQueueFile(){
+    if(!fsReady) return false;
+
+    File file = LittleFS.open(OFFLINE_FILE, "a");
+    if(!file){
+        Serial.println("[LittleFS] Cannot create offline queue file.");
+        return false;
+    }
+    file.close();
+    return true;
+}
 
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
-String mqttTopic = String("channels/") + CHANNEL_ID + "/publish";
+static String mqttDeviceId;
+static String mqttTopic;
+static String mqttClientId;
+static String commandTopic;
+static String ackTopic;
+static String statusTopic;
+static String lastStatus;
+static unsigned long lastStatusAttempt = 0;
+static unsigned long lastStatusSent = 0;
+static bool timeStarted = false;
 
-void wifi_init(){
-    WiFi.mode(WIFI_STA);
-    WiFi.persistent(false);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+static String statusJson(){
+    const PumpState state = pump_control_state();
+    StaticJsonDocument<384> json;
+    json["online"] = true;
+    json["deviceId"] = wifi_device_id();
+    json["pump"] = state.pump;
+    json["water"] = state.water;
+    json["mode"] = state.mode;
+    json["stopReason"] = state.stopReason;
+    json["remainingSeconds"] = state.remainingSeconds;
+    String payload;
+    serializeJson(json, payload);
+    return payload;
+}
 
-    Serial.println("Connecting to WiFi");
-
-    int retry = 0;
-    while(WiFi.status() != WL_CONNECTED && retry < 20){
-        delay(500);
-        Serial.print(".");
-        retry++;
-    }
-
-    if(WiFi.status() == WL_CONNECTED){
-        Serial.println("\nWiFi connected!");
-        Serial.print("IP address: ");
-        Serial.println(WiFi.localIP());
-    } else {
-        Serial.println("\nWiFi connection failed!");
-        Serial.printf("WiFi status: %d\n", static_cast<int>(WiFi.status()));
+static void publishStatus(bool force = false){
+    if(!cloud_isConnected()) return;
+    if(!force && millis() - lastStatusAttempt < 250UL) return;
+    lastStatusAttempt = millis();
+    const String payload = statusJson();
+    if(!force && payload == lastStatus && millis() - lastStatusSent < 30000UL) return;
+    if(mqtt.publish(statusTopic.c_str(), payload.c_str(), true)){
+        lastStatus = payload;
+        lastStatusSent = millis();
     }
 }
 
-bool wifi_isConnected(){
-    return WiFi.status() == WL_CONNECTED;
-}
-
-void wifi_disconnect(){
-    WiFi.disconnect();
-}
-
-void wifi_reconnect(){
-    if(!wifi_isConnected()){
-        Serial.println("Reconnecting to WiFi...");
-        WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+static void publishAck(const std::string& id, const PumpResult& result, bool duplicate = false){
+    StaticJsonDocument<512> json;
+    json["deviceId"] = mqttDeviceId;
+    if(id.empty()) json["commandId"] = nullptr;
+    else json["commandId"] = id.c_str();
+    json["accepted"] = result.accepted;
+    json["code"] = result.code;
+    json["message"] = result.message;
+    json["duplicate"] = duplicate;
+    const PumpState state = pump_control_state();
+    json["pump"] = state.pump;
+    json["water"] = state.water;
+    json["mode"] = state.mode;
+    String payload;
+    serializeJson(json, payload);
+    if(!mqtt.publish(ackTopic.c_str(), payload.c_str(), false)){
+        Serial.println("MQTT ACK publish failed; resend the same commandId to retrieve its result.");
     }
+}
+
+static void receiveCommand(char* topic, byte* payload, unsigned int length){
+    if(commandTopic != topic) return;
+    const auto command = parse_mqtt_command(reinterpret_cast<const char*>(payload), length, time(nullptr));
+    if(!command.commandId.empty()){
+        const auto* previous = command_history_find(mqttDeviceId.c_str(), command.commandId.c_str());
+        if(previous != nullptr){
+            publishAck(command.commandId,
+                {previous->accepted, previous->code, previous->message}, true);
+            return;
+        }
+    }
+    if(!command.valid){
+        publishAck(command.commandId, command.error);
+        return;
+    }
+    if(!command_history_reserve(mqttDeviceId.c_str(), command.commandId.c_str())){
+        // Turning off is idempotent and must remain possible even if flash fails.
+        const PumpResult result = command.request.command == PumpCommand::TurnOff
+            ? pump_control_command(command.request)
+            : PumpResult{false, "STORAGE_ERROR", "cannot persist command; pump command rejected"};
+        publishAck(command.commandId, result);
+        publishStatus(true);
+        return;
+    }
+    const PumpResult result = pump_control_command(command.request);
+    command_history_complete(mqttDeviceId.c_str(), command.commandId.c_str(), result);
+    publishAck(command.commandId, result);
+    publishStatus(true);
+}
+
+static void updateMqttIdentity(){
+    const String& deviceId = wifi_device_id();
+    if(mqttDeviceId == deviceId) return;
+    if(mqtt.connected()) mqtt.publish(statusTopic.c_str(), "{\"online\":false}", true);
+    mqtt.disconnect();
+    mqttDeviceId = deviceId;
+    mqttClientId = "sg-" + deviceId;
+    mqttTopic = "smartgarden/" + deviceId + "/telemetry";
+    commandTopic = "smartgarden/" + deviceId + "/commands";
+    ackTopic = "smartgarden/" + deviceId + "/acks";
+    statusTopic = "smartgarden/" + deviceId + "/status";
+    lastStatus = "";
+    Serial.printf("MQTT telemetry topic: %s\n", mqttTopic.c_str());
 }
 
 void cloud_init(){
@@ -72,31 +149,46 @@ void cloud_init(){
             LittleFS.remove(BACKUP_FILE);
         }
         LittleFS.remove(TEMP_FILE);
+        ensureOfflineQueueFile();
     }
 
     mqtt.setServer(MQTT_SERVER, MQTT_PORT);
-    mqtt.setBufferSize(256);
+    mqtt.setBufferSize(1024);
+    mqtt.setSocketTimeout(1);
+    mqtt.setCallback(receiveCommand);
+    command_history_init();
     Serial.println("Cloud initialized!");
 }
 
 bool cloud_isConnected(){
-    return wifi_isConnected() && mqtt.connected();
+    return wifi_isConnected() && !wifi_device_id().isEmpty() &&
+           mqttDeviceId == wifi_device_id() && mqtt.connected();
 }
 
 // Kết nối đến MQTT broker
 bool mqtt_connect(){
-    if(!wifi_isConnected()) return false;
+    if(!wifi_isConnected() || wifi_device_id().isEmpty()) return false;
+    updateMqttIdentity();
 
     if(mqtt.connected()) return true;
 
-    bool success = mqtt.connect(
-        MQTT_CLIENT_ID,
-        MQTT_USERNAME,
-        MQTT_PASSWORD
-    );
+    bool success;
+    if(String(MQTT_USERNAME).isEmpty()){
+        success = mqtt.connect(mqttClientId.c_str(), statusTopic.c_str(), 1, true, "{\"online\":false}");
+    } else {
+        success = mqtt.connect(mqttClientId.c_str(), MQTT_USERNAME, MQTT_PASSWORD,
+                               statusTopic.c_str(), 1, true, "{\"online\":false}");
+    }
 
     if(success){
-        Serial.println("MQTT connected!");
+        if(!mqtt.subscribe(commandTopic.c_str(), 1)){
+            Serial.println("MQTT command subscription failed; reconnecting.");
+            mqtt.publish(statusTopic.c_str(), "{\"online\":false}", true);
+            mqtt.disconnect();
+            return false;
+        }
+        Serial.printf("MQTT connected; commands: %s\n", commandTopic.c_str());
+        publishStatus(true);
     } else {
         Serial.printf("MQTT connection failed; state: %d\n", mqtt.state());
     }
@@ -109,13 +201,12 @@ bool mqtt_send(const SensorData& data){
         return false;
     }
 
-    String payload =
-        "field1=" + String(data.temp, 2) +
-        "&field2="+ String(data.air, 2) +
-        "&field3="+ String(data.soil, 2) +
-        "&field4="+ String(data.light, 2)+
-        "&field5="+ String(data.pump ? 1 : 0)+
-        "&field6="+ String(data.water ? 1 : 0);
+    String payload = "{\"temperature\":" + String(data.temp, 2) +
+        ",\"airHumidity\":" + String(data.air, 2) +
+        ",\"soil\":" + String(data.soil, 2) +
+        ",\"light\":" + String(data.light, 2) +
+        ",\"pump\":" + String(data.pump ? "true" : "false") +
+        ",\"water\":" + String(data.water ? "true" : "false") + "}";
     
     bool success = mqtt.publish(
         mqttTopic.c_str(),
@@ -123,12 +214,17 @@ bool mqtt_send(const SensorData& data){
         false
     );
 
-    if(success) lastSend = millis();
+    if(success){
+        lastSend = millis();
+        Serial.println("[MQTT] Telemetry published.");
+    } else {
+        Serial.printf("[MQTT] Publish failed; state: %d\n", mqtt.state());
+    }
     return success;
 }
 
 bool cloud_save_offline(const SensorData& data){
-    if(!fsReady) return false;
+    if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "a");
     if(!file) return false;
@@ -153,8 +249,7 @@ bool cloud_save_offline(const SensorData& data){
 }
 
 bool cloud_has_pending(){
-    if(!fsReady || !LittleFS.exists(OFFLINE_FILE))
-        return false;
+    if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "r");
     if(!file) return false;
@@ -167,6 +262,7 @@ bool cloud_has_pending(){
 void cloud_clear_offline(){
     if(fsReady){
         LittleFS.remove(OFFLINE_FILE);
+        ensureOfflineQueueFile();
     }
 }
 
@@ -215,7 +311,8 @@ static bool replaceQueueWithRemaining(File& source){
 
     if(remainingSize == 0){
         LittleFS.remove(TEMP_FILE);
-        return LittleFS.remove(OFFLINE_FILE);
+        LittleFS.remove(OFFLINE_FILE);
+        return ensureOfflineQueueFile();
     }
 
     LittleFS.remove(BACKUP_FILE);
@@ -271,12 +368,11 @@ void cloud_sync(){
 }
 
 void cloud_update(){
-    if(!wifi_isConnected()){
-        if(millis() - lastRetry >= RETRY_INTERVAL){
-            lastRetry = millis();
-            wifi_reconnect();
-        }
-        return;
+    updateMqttIdentity();
+    if(!wifi_isConnected()) return;
+    if(!timeStarted){
+        configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+        timeStarted = true;
     }
 
     if(!mqtt.connected()){
@@ -288,6 +384,7 @@ void cloud_update(){
     }
 
     mqtt.loop();
+    publishStatus();
     if(millis() - lastQueueCheck >= QUEUE_CHECK_INTERVAL){
         lastQueueCheck = millis();
         cloud_sync();

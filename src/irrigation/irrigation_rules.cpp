@@ -3,6 +3,10 @@
 
 #include <math.h>
 
+static_assert(PUMP_FLOW_ML_PER_SEC > 0, "Pump flow must be positive");
+static_assert(POT_VOLUME_L > 0 && IRRIGATION_REFERENCE_POT_L > 0,
+              "Pot volumes must be positive");
+
 static float clampFloat(float value, float low, float high){
     if(value < low) return low;
     if(value > high) return high;

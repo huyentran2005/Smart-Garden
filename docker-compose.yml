@@ -14,5 +14,14 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
 
+  hivemq:
+    image: hivemq/hivemq-ce:latest
+    container_name: smartgarden-hivemq
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: "-Djava.security.egd=file:/dev/./urandom"
+    ports:
+      - "1883:1883"
+
 volumes:
   pgdata:
