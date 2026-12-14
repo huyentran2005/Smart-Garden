@@ -1,6 +1,7 @@
 # Rulebase tưới tự động cho chậu cà chua
 
-Code: `include/irrigation_rules.h`, `src/irrigation/irrigation_rules.cpp`, điều khiển bơm trong `src/main.cpp`.
+Code: `include/irrigation_rules.h`, `src/irrigation/irrigation_rules.cpp`, điều khiển bơm trong `src/pump_control.cpp`.
+`src/main.cpp` chuyển mẫu thời tiết và thời gian UTC vào bộ điều khiển. Điều khiển từ backend dùng MQTT theo [giao thức hiện tại](mqtt-control.md), không dùng HTTP trực tiếp tới ESP32.
 Mọi ngưỡng nằm trong `include/config.h`.
 
 ## Trước khi dùng
@@ -64,8 +65,20 @@ nên V = 300 × 1.68 ≈ 504 ml. Lượng này được bơm thành 4 xung: 150 
 
 ## Mở khóa sau lỗi R4
 
-Khi R4 khóa tưới tự động, `GET /api/pump` trả về `"mode":"automatic_locked"`.
-Kiểm tra ống nước và vị trí cảm biến đất, rồi gọi `POST /api/pump/auto` để mở khóa.
+Khi R4 khóa tưới tự động, `GET /api/devices/{deviceId}/pump/status` của backend trả về `"mode":"automatic_locked"` và `stopReason` là `SOIL_NO_RESPONSE`.
+Kiểm tra ống nước và vị trí cảm biến đất, rồi gọi `POST /api/devices/{deviceId}/pump/auto` với JWT để mở khóa. Lệnh trả `202`; theo dõi ACK qua `/api/devices/{deviceId}/commands/{commandId}`. Khoảng nghỉ 20 phút giữa các phiên vẫn được giữ sau khi mở khóa.
+
+## Tích hợp điều khiển MQTT
+
+- Chỉ `pump_control.cpp` điều khiển relay cho cả lệnh MQTT và phiên tưới tự động.
+- `pump_on` chạy theo `durationSeconds` (1–900 giây). Bơm đang chạy thì từ chối lệnh bật mới. Lệnh thủ công được tính vào lượng nước đã dùng, nhưng hạn mức ngày chỉ chặn tưới tự động.
+- `pump_off` hủy toàn bộ phiên đang chạy hoặc đang chờ ngấm và giữ `manual_off`.
+- `pump_auto` không kéo dài thời hạn của lượt bơm đang chạy. Giới hạn tối đa 15 phút của main được giữ; mỗi xung tự động thường ngắn hơn nhiều (150 ml ở 20 ml/s là 7,5 giây).
+- Cảm biến đất lỗi hoặc đất đạt 65% dừng phiên trong lần kiểm tra tiếp theo (tối đa khoảng 1 giây). Hết nước và hết thời lượng được kiểm tra mỗi vòng lặp.
+- Giờ đêm tính từ UTC cộng GMT+7, độc lập với cấu hình SNTP của MQTT. Khi chưa có giờ mạng, không áp dụng luật giữ ban đêm; hạn mức ngày dùng cửa sổ 24 giờ từ lúc bật.
+- Bộ đếm nước và khóa R4 lưu trong RAM, được đặt lại khi khởi động lại board. Lượng nước là ước tính theo lưu lượng cấu hình, chưa phải số đo từ cảm biến lưu lượng.
+- Backend ghi mỗi xung bật/tắt thành một lượt tưới. `remainingSeconds` là thời gian còn lại của xung, không phải tổng thời gian phiên gồm cả chờ ngấm.
+- Dashboard cũ trong `frontend` vẫn mô tả ngưỡng 30%/45% và HTTP điều khiển trực tiếp; chưa phản ánh rulebase/MQTT. Dùng API backend để kiểm tra nhánh này.
 
 ## Chạy test
 

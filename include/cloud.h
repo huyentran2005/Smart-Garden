@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include "wifi_setup.h"
 
 struct SensorData{
     float temp;
@@ -12,11 +13,6 @@ struct SensorData{
     bool pump;
     bool water;
 };
-
-void wifi_init();
-void wifi_disconnect();
-bool wifi_isConnected();
-void wifi_reconnect();
 
 bool mqtt_connect();
 bool mqtt_send(const SensorData& data);

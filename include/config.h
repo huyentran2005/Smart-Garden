@@ -31,8 +31,11 @@
 #define RELAY_OFF_LEVEL LOW
 #define FLOAT_WATER_AVAILABLE_LEVEL HIGH
 #define FLOAT_DEBOUNCE_TIME 1000UL
-#define PUMP_MAX_RUN_TIME 30000UL
-#define PUMP_COOLDOWN_TIME 60000UL   // chờ giữa 2 lần bật bơm thủ công
+// Legacy dashboard thresholds; automatic watering uses SOIL_* rules below.
+#define PUMP_ON_SOIL_PERCENT 30.0f
+#define PUMP_OFF_SOIL_PERCENT 45.0f
+#define PUMP_MAX_RUN_TIME 900000UL  // 15 phút, mức trần an toàn; phải khớp PUMP_MAX_RUN_SECONDS của backend
+#define PUMP_COOLDOWN_TIME 60000UL
 #define PUMP_CONTROL_INTERVAL 1000UL
 
 // Rulebase tưới tự động (xem docs/irrigation-rules.md)
@@ -74,7 +77,7 @@
 #define NTP_SERVER "pool.ntp.org"
 
 
-// ThingSpeak và hàng đợi ngoại tuyến
+// MQTT cloud và hàng đợi ngoại tuyến
 #define OFFLINE_FILE "/offline.csv"
 #define TEMP_FILE "/offline.tmp"
 #define BACKUP_FILE "/offline.bak"

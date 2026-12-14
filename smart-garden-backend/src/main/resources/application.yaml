@@ -1,6 +1,14 @@
 spring:
   application:
     name: smart-garden-backend
+  config:
+    import:
+      - "optional:file:../.env[extension=.properties][encoding=UTF-8]"
+      - "optional:file:./.env[extension=.properties][encoding=UTF-8]"
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -9,13 +17,53 @@ spring:
       hibernate:
         jdbc:
           time_zone: UTC
+  task:
+    scheduling:
+      pool:
+        size: 3
 
 server:
-  port: 8081
+  port: ${SERVER_PORT:8081}
 
-thingspeak:
-  channel-id: ${THINGSPEAK_CHANNEL_ID}
-  feeds-url: ${THINGSPEAK_FEEDS_URL:https://api.thingspeak.com/channels/{channelId}/feeds.json}
-  read-api-key: ${THINGSPEAK_READ_API_KEY:}
-  results: ${THINGSPEAK_RESULTS:8000}
-  poll-interval-ms: ${THINGSPEAK_POLL_INTERVAL_MS:30000}
+app:
+  timezone: ${APP_TIMEZONE:Asia/Ho_Chi_Minh}
+  default-device-id: ${SMART_GARDEN_DEFAULT_DEVICE_ID:}
+  jwt-secret: ${SMART_GARDEN_JWT_SECRET:}
+
+mqtt:
+  host: ${MQTT_HOST:localhost}
+  port: ${MQTT_PORT:1883}
+  username: ${MQTT_USERNAME:}
+  password: ${MQTT_PASSWORD:}
+  topic: ${MQTT_TOPIC:smartgarden/+/telemetry}
+  client-id: ${MQTT_CLIENT_ID:smart-garden-backend}
+
+notifications:
+  soil-moisture-low-percent: ${SOIL_MOISTURE_LOW_PERCENT:30}
+
+pump:
+  max-run-seconds: ${PUMP_MAX_RUN_SECONDS:900}
+  cooldown-seconds: ${PUMP_COOLDOWN_SECONDS:60}
+  sample-interval-seconds: ${PUMP_SAMPLE_INTERVAL_SECONDS:20}
+  stop-grace-seconds: 60
+  monitor-interval-ms: ${PUMP_MONITOR_INTERVAL_MS:2000}
+
+watering:
+  scheduler-interval-ms: ${WATERING_SCHEDULER_INTERVAL_MS:10000}
+  misfire-grace-seconds: ${WATERING_MISFIRE_GRACE_SECONDS:120}
+
+statistics:
+  max-range-days: ${STATISTICS_MAX_RANGE_DAYS:31}
+  auto-hourly-max-days: 3
+  hourly-max-days: 14
+
+weather:
+  base-url: ${WEATHER_BASE_URL:https://api.open-meteo.com/v1/forecast}
+  location-name: ${GARDEN_LOCATION_NAME:Hà Nội}
+  latitude: ${GARDEN_LATITUDE:21.0285}
+  longitude: ${GARDEN_LONGITUDE:105.8542}
+  timezone: ${WEATHER_TIMEZONE:Asia/Ho_Chi_Minh}
+  forecast-days: 3
+  cache-ttl: ${WEATHER_CACHE_TTL:30m}
+  connect-timeout: 5s
+  read-timeout: 10s
