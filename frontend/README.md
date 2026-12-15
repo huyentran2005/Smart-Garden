@@ -3,104 +3,69 @@
 HTML, CSS, JavaScript thuần và một máy chủ Node.js nhỏ.
 Cần **Node.js 18 trở lên**. Không cần `npm install`.
 
-## Chạy thử, không cần phần cứng
+## Chạy thử, không cần backend và phần cứng
 
 ```bash
 cd frontend
 npm run demo
 ```
 
-Mở http://localhost:5173. Dữ liệu và máy bơm đều là giả lập.
-Trên trang không có dấu hiệu phân biệt, hãy nhìn cửa sổ lệnh để biết đang chạy chế độ nào.
+Mở http://localhost:5173 và đăng nhập `demo@example.com` / `demo12345` (có sẵn 3 khu, 4 ESP32), hoặc đăng ký email mới để thấy trạng thái trống.
+Mọi số liệu là giả lập (`mock.js`, `mock-scope.js`) và mất khi tắt demo.
 
-## Chạy với hệ thống thật
+## Chạy thật
 
-Các lệnh dưới đây chạy từ thư mục `Smart-Garden-main`.
+1. Chạy PostgreSQL, HiveMQ và backend theo `smart-garden-backend/README.md`. Nên đặt `SMART_GARDEN_JWT_SECRET` (base64, ít nhất 32 byte) trong `.env` của backend, nếu không mỗi lần backend khởi động lại token cũ mất hiệu lực và web đưa bạn về trang đăng nhập.
+2. Trong thư mục `frontend`, chạy `npm start`.
+3. Mở http://localhost:5173, đăng ký, thêm ESP32 (đúng mã đã cài trên board), tạo khu rồi gán ESP32.
 
-### 1. Cơ sở dữ liệu và backend
+Web chỉ gọi backend (mặc định `http://localhost:8081`, đổi bằng `.env`). Token đăng nhập (JWT, sống 1 giờ) lưu trong trình duyệt và được máy chủ web chuyển nguyên cho backend.
+Hết hạn thì web tự về trang đăng nhập.
 
-`application.yaml` và `docker-compose.yml` lấy cấu hình từ biến môi trường
-(tệp `env.sh` của nhóm không nằm trong dự án). Nếu đã có `env.sh`, hãy dùng nó.
-Nếu chưa, đặt các biến sau, thay giá trị trong dấu `<>`:
+## Luồng sử dụng và API
 
-```bash
-export DB_NAME=smartgarden DB_USER=smartgarden DB_PASSWORD=<mật-khẩu> DB_PORT=5432
-export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:$DB_PORT/$DB_NAME
-export SPRING_DATASOURCE_USERNAME=$DB_USER
-export SPRING_DATASOURCE_PASSWORD=$DB_PASSWORD
-export MQTT_HOST=localhost MQTT_PORT=1883
-export MQTT_TOPIC=smartgarden/+/telemetry
+Đăng ký → đăng nhập → thêm ESP32 → tạo khu → gán ESP32 cho khu → xem số đo, điều khiển bơm, đặt lịch.
 
-docker compose up -d
-cd smart-garden-backend && ./mvnw spring-boot:run
-```
-
-Trên Windows, chạy các lệnh trên trong Git Bash.
-
-Kiểm tra backend: mở http://localhost:8081/api/sensor-readings/latest.
-Lỗi 404 nghĩa là cơ sở dữ liệu chưa có số đo.
-
-### 2. ESP32
-
-Tạo `include/secrets.h` từ `include/secrets.example.h`, nạp firmware,
-rồi xem địa chỉ IP trên Serial Monitor.
-
-### 3. Web
-
-1. Trong thư mục `frontend`, sao chép `.env.example` thành `.env`.
-2. Điền `ESP32_URL` và `PUMP_API_KEY` (giống trong `secrets.h`).
-3. Chạy `npm start` và mở http://localhost:5173.
-
-Dùng `npm start`, không dùng `npm run demo`: chế độ thử chỉ hiện số giả lập.
-Máy chạy web phải cùng mạng với ESP32.
-
-### Xem trên điện thoại
-
-Đặt `HOST=0.0.0.0` trong `.env`, khởi động lại, rồi mở `http://<IP-máy-tính>:5173`.
-Web chưa có đăng nhập: ai trong cùng mạng cũng điều khiển được bơm.
-Chỉ dùng trong mạng tin cậy, không mở ra Internet.
-
-## Chức năng
-
-- Độ ẩm đất kèm ngưỡng bật/tắt bơm, nhiệt độ, độ ẩm không khí, ánh sáng
-- Bật, tắt bơm và bật lại tưới tự động; trạng thái bình nước
-- Cảnh báo: hết nước, số đo cũ, mất kết nối, đất khô khi tự động đang tạm dừng
-- Giao diện cho điện thoại, tông màu sáng
-
-## Nguồn của từng thông tin trên web
-
-| Thông tin | Đường đi |
-| --- | --- |
-| Độ ẩm đất, nhiệt độ, độ ẩm không khí, ánh sáng, thời điểm đo | ESP32 → HiveMQ → backend → web |
-| Trạng thái bơm, chế độ, bình nước | ESP32 → web |
-| Ngưỡng 30% / 45%, bơm 30 giây, nghỉ 60 giây | `include/config.h` |
-
-## API sử dụng
-
-| API | Nguồn | Tình trạng |
+| Trang | Nội dung | API |
 | --- | --- | --- |
-| `GET /api/sensor-readings/latest` | Backend | Đã có |
-| `GET /api/pump`, `POST /api/pump/{on,off,auto}` | ESP32 | Đã có |
+| Đăng nhập | Email + mật khẩu 8–72 ký tự | `POST /api/auth/register`, `/login` |
+| Thiết bị | Thêm ESP32, xem trạng thái | `GET`/`POST /api/devices` |
+| Khu vườn | Cảnh 3D, thêm khu, gán ESP32, bơm | `/api/gardens`, `PUT /api/gardens/{id}/device`, `/api/gardens/{id}/pump/*`, `/commands/{id}` |
+| Tổng quan | Gom số đo, cảnh báo, lượt tưới tiếp theo của mọi khu | `GET /api/gardens` |
+| Lịch tưới | Theo khu đang chọn | `/api/gardens/{id}/schedules/*` |
+| Thống kê | Theo ESP32 của khu đang chọn | `/api/devices/{deviceId}/statistics/*` |
+| Thông báo | Gom của mọi ESP32 đã gán khu | `/api/devices/{deviceId}/notifications/*` |
+| Thời tiết | Hiện tại, 24 giờ, 3 ngày | `/api/weather/forecast` |
 
-`server.js` chuyển tiếp các API này nên không phải cấu hình CORS, và khóa bơm
-không lộ ra trình duyệt.
+`GET /api/gardens` trả luôn số đo mới nhất, trạng thái bơm và lượt tưới tiếp theo của từng khu, nên web chỉ cần một yêu cầu mỗi 10 giây.
 
-## Cấu trúc
+Lệnh bơm trả 202 kèm `commandId`; web hỏi `GET /api/gardens/{id}/commands/{commandId}` đến khi `state` là một trạng thái cuối
+(`ACCEPTED`, `REJECTED`, `EXPIRED`, `TIMEOUT_UNKNOWN`, `INTERRUPTED_UNKNOWN`, `SUPERSEDED`), tối đa khoảng 40 giây.
 
-| Tệp | Nội dung |
-| --- | --- |
-| `server.js` | Phục vụ giao diện, chuyển tiếp API |
-| `mock.js` | Dữ liệu giả lập |
-| `public/index.html`, `public/styles.css` | Bố cục và giao diện |
-| `public/js/app.js` | Cập nhật màn hình, nút bấm |
-| `public/js/api.js` | Gọi API |
-| `public/js/logic.js` | Ngưỡng, cảnh báo, xử lý dữ liệu |
+## Những điều backend chưa hỗ trợ (web xử lý tạm)
 
-Nếu đổi ngưỡng trong `include/config.h`, hãy sửa `LIMITS` trong `logic.js`
-và các con số tương ứng trong `index.html`.
+- **Loại cây**: backend không có trường này, web nhớ theo tài khoản trong trình duyệt. Đổi trình duyệt là mất.
+- **Đổi tên, xóa khu** và **đổi, xóa thiết bị**: chưa có API nên web không có nút. Khu đã gán ESP32 không đổi được ESP32 (`GARDEN_ALREADY_HAS_DEVICE`).
+- **Gia hạn token**: chưa có, hết 1 giờ phải đăng nhập lại.
+- Thông báo không kèm mã thiết bị, web tự gắn theo ESP32 đã hỏi.
+- `docs/backend-api.md` còn ghi "chưa có đăng nhập, chưa có API theo thiết bị", đã cũ so với code.
+- Các API cũ `/api/pump/*`, `/api/schedules`... dùng thiết bị mặc định nên web không gọi.
+
+## Thông báo trên máy
+
+Vào trang Thông báo, bấm "Bật thông báo" và cho phép khi trình duyệt hỏi.
+Web hỏi thông báo chưa đọc của các ESP32 mỗi 15 giây và đẩy thông báo mới lên máy.
+
+- Trang web phải còn mở. Muốn nhận khi đã đóng trang cần backend hỗ trợ Web Push, hiện chưa có.
+- Chỉ chạy trên `http://localhost` hoặc `https`.
+- Backend không tạo thêm thông báo cùng loại khi thông báo cũ chưa đọc.
 
 ## Kiểm thử
 
 ```bash
 npm test
 ```
+
+`test/contract.test.js` đối chiếu web với controller, DTO, enum, `application.yaml` và `config.h` (cần để thư mục `frontend` trong repo gốc).
+Nếu nhóm đổi `PUMP_MAX_RUN_SECONDS` hoặc ngưỡng đất, cần sửa `LIMITS` trong
+`public/js/logic.js` và các con số trong `public/index.html`.
