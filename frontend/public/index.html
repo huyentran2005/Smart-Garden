@@ -13,7 +13,10 @@
 <body class="stale">
   <header>
     <div class="wrap">
-      <h1 lang="en">Smart Garden</h1>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M10 29C8 14 19 8 31 9c1 13-5 23-18 21" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="m10 32 15-16M17 24v-7m0 7h7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span>
+        <div><p class="eyebrow">MỘT CHÚT XANH MỖI NGÀY</p><h1 lang="en">Smart Garden<span class="brand-dot">.</span></h1></div>
+      </div>
       <p id="user-box" class="userbox" hidden><span id="user-name"></span><button id="btn-logout" type="button">Đăng xuất</button></p>
       <p id="connection" role="status">Đang kết nối</p>
     </div>
@@ -79,8 +82,8 @@
     </div>
 
     <div id="page-thiet-bi" class="page" hidden>
-      <section class="panel">
-        <h2>Thêm ESP32</h2>
+      <section class="panel device-add-panel">
+        <div class="section-heading"><p class="eyebrow">KẾT NỐI MỚI</p><h2>Thêm ESP32</h2><p class="hint">Đưa một góc vườn mới lên hệ thống.</p></div>
         <form id="device-form" class="row" novalidate>
           <label class="field">Mã thiết bị<input id="device-id" placeholder="vuon-01" maxlength="32" autocomplete="off"></label>
           <label class="field">Tên gọi<input id="device-name" placeholder="Chậu ban công" maxlength="100" autocomplete="off"></label>
@@ -89,21 +92,21 @@
         <p id="device-message" class="result" role="status"></p>
         <p class="hint">Nhập đúng mã đã đặt trên trang cấu hình Wi-Fi của ESP32 (1–32 ký tự, phân biệt chữ hoa và chữ thường, ví dụ vuon-01). Mỗi ESP32 dùng một mã riêng.</p>
       </section>
-      <section class="panel">
-        <h2>Thiết bị của bạn</h2>
+      <section class="panel device-list-panel">
+        <div class="head"><div class="section-heading"><p class="eyebrow">BỘ ĐIỀU KHIỂN</p><h2>Thiết bị của bạn</h2></div><span id="device-count" class="soft-label">0 thiết bị</span></div>
         <ul id="device-list" class="list"></ul>
       </section>
     </div>
 
     <div id="page-khu-vuon" class="page" hidden>
-      <section class="panel">
+      <section class="panel garden-scene-panel">
         <div class="head">
-          <h2>Khu vườn</h2>
-          <label class="check">Xoay <input id="rotate" type="range" min="-180" max="180" value="-35" aria-label="Xoay khu vườn"></label>
+          <div class="section-heading"><p class="eyebrow">GÓC VƯỜN CỦA BẠN</p><h2>Mỗi ngày, xanh thêm một chút.</h2></div>
+          <label class="check scene-rotate">Góc nhìn <input id="rotate" type="range" min="-180" max="180" value="-35" aria-label="Xoay khu vườn"></label>
         </div>
         <p id="zone-empty" class="hint"></p>
-        <div id="scene" class="scene" style="--rz: -35deg"><div id="board" class="board"></div></div>
-        <p class="hint">Bấm + để thêm khu. Màu đất đậm là đất ẩm. Viền đỏ là đất khô hơn mức cây cần, viền xanh dương là ướt hơn. Vòi nước hiện khi bơm của thiết bị đang chạy.</p>
+        <div id="scene" class="scene" style="--rz: -35deg"><div class="scene-caption"><span class="scene-dot"></span> KHU VƯỜN TRỰC TIẾP</div><div id="board" class="board"></div><div class="scene-legend"><span><i class="legend-dot healthy"></i>Đủ ẩm</span><span><i class="legend-dot dry"></i>Cần nước</span><span><i class="legend-dot watering"></i>Đang tưới</span></div></div>
+        <p class="hint scene-help">Chọn một luống để xem số đo và điều khiển. Hiệu ứng mưa xuất hiện khi ESP32 xác nhận bơm đang chạy.</p>
       </section>
       <section id="zone-detail" class="panel" hidden aria-live="polite">
         <div class="head">
@@ -120,11 +123,13 @@
           <div><dt>Bình nước</dt><dd id="zd-water"></dd></div>
         </dl>
         <div class="pumpbox">
-          <h3>Máy bơm của khu này</h3>
+          <h3><span class="pump-indicator" aria-hidden="true"></span> Điều khiển tưới</h3>
           <p id="zp-state" class="lead"></p>
           <p id="zp-mode" class="hint"></p>
           <label class="field">Thời gian tưới
             <select id="zp-duration">
+              <option value="5" selected>5 giây (thử bơm)</option>
+              <option value="10">10 giây</option>
               <option value="">Mặc định của thiết bị (15 phút)</option>
               <option value="30">30 giây</option>
               <option value="60">1 phút</option>
@@ -134,6 +139,7 @@
               <option value="900">15 phút</option>
             </select>
           </label>
+          <p class="hint">Nút Tắt chuyển sang chế độ tắt thủ công.</p>
           <div class="buttons">
             <button id="zp-on" type="button" class="primary" disabled>Bật bơm</button>
             <button id="zp-off" type="button" disabled>Tắt bơm</button>

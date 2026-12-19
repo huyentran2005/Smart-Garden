@@ -308,11 +308,12 @@ export function zoneState(zone, entry, now = Date.now()) {
   const reading = entry?.reading ?? null;
   const pump = entry?.pump ?? null;
   const online = !!zone.deviceId && !!reading && now - reading.time < STALE_AFTER_MS && pump?.online !== false;
+  const controlOnline = !!zone.deviceId && pump?.online === true && now - pump.at < 45_000;
   const advice = plantAdvice(zone.plant, reading?.soil);
-  const running = online && (pump?.running ?? (reading?.pumpStatus === 1 ? true : null)) === true;
-  const water = !online ? null : (pump?.water ?? (reading?.waterStatus === 1 ? true : reading?.waterStatus === 0 ? false : null));
+  const running = (controlOnline || online) && (pump?.running ?? (reading?.pumpStatus === 1 ? true : null)) === true;
+  const water = !(controlOnline || online) ? null : (pump?.water ?? (reading?.waterStatus === 1 ? true : reading?.waterStatus === 0 ? false : null));
   const key = !zone.deviceId ? 'nodevice' : !reading ? 'unknown' : !online ? 'offline' : advice.key;
-  return { reading, pump, online, advice, running, water, key };
+  return { reading, pump, online, controlOnline, hasDevice: !!zone.deviceId, advice, running, water, key };
 }
 
 export function pumpRemaining(state, now = Date.now()) {
@@ -321,8 +322,8 @@ export function pumpRemaining(state, now = Date.now()) {
 }
 
 export function zonePumpControls(state, busy = false) {
-  if (busy || !state.online) return { on: false, off: false, auto: false };
-  return { on: !state.running && state.water !== false, off: true, auto: state.pump?.mode !== 'automatic' };
+  const ready = state.controlOnline && !busy;
+  return { on: !!ready && !state.running && state.water === true, off: state.hasDevice, auto: !!ready && state.pump?.mode !== 'automatic' };
 }
 
 export function summarizeGarden(zones, entries, now = Date.now()) {

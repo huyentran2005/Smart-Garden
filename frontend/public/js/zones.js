@@ -45,15 +45,16 @@ function plantSvg(key) {
 const SPOTS = [[22, 24], [66, 22], [26, 66], [68, 68]];
 
 function bed(zone) {
-  const soil = h('div', { className: 'soil-top' });
+  const soil = h('div', { className: 'soil-top' }, ...[0, 1].map((i) => h('span', { className: 'water-ripple', style: `--i:${i}`, 'aria-hidden': 'true' })));
   const plants = SPOTS.map(([x, y]) => h('div', { className: 'plant' }, plantSvg(zone.plant)));
   plants.forEach((p, i) => p.style.cssText = `left:${SPOTS[i][0]}%;top:${SPOTS[i][1]}%`);
   const label = h('div', { className: 'tag' });
-  const rain = h('div', { className: 'rain' }, ...[0, 1, 2, 3, 4].map((i) => h('span', { style: `--i:${i}` })));
+  const rain = h('div', { className: 'rain', hidden: true, 'aria-hidden': 'true' }, ...Array.from({ length: 18 }, (_, i) => h('span', { style: `--x:${(i * 37) % 100}%;--delay:${-i * .13}s;--speed:${.65 + (i % 4) * .1}s` })));
+  const watering = h('span', { className: 'watering-label', hidden: true }, 'Đang tưới');
   const button = h('button', {
     type: 'button', className: 'bed', onclick: () => select(zone.id),
-  }, soil, ...['n', 'e', 's', 'w'].map((d) => h('i', { className: `side side-${d}` })), ...plants, rain, h('div', { className: 'tag-wrap' }, label));
-  refs.set(zone.id, { button, soil, plants, label, rain });
+  }, soil, ...['n', 'e', 's', 'w'].map((d) => h('i', { className: `side side-${d}` })), ...plants, rain, h('div', { className: 'tag-wrap' }, label, watering));
+  refs.set(zone.id, { button, soil, plants, label, rain, watering });
   return button;
 }
 
@@ -62,7 +63,7 @@ function addTile() {
   return h('button', {
     type: 'button', className: 'bed add', disabled: full, title: full ? `Tối đa ${MAX_ZONES} khu` : 'Thêm khu',
     'aria-label': full ? `Đã đủ ${MAX_ZONES} khu` : 'Thêm khu mới', onclick: () => openDialog(null),
-  }, h('div', { className: 'soil-top' }), h('div', { className: 'tag-wrap' }, h('div', { className: 'plus' }, '+')));
+  }, h('div', { className: 'soil-top' }), h('div', { className: 'tag-wrap' }, h('div', { className: 'plus' }, '+'), h('span', { className: 'plus-caption' }, 'Thêm khu')));
 }
 
 function buildScene() {
@@ -97,13 +98,15 @@ function paint() {
   for (const zone of zones) {
     const r = refs.get(zone.id);
     if (!r) continue;
-    const { reading, online, advice } = status(zone);
+    const { reading, online, advice, running, controlOnline } = status(zone);
     r.button.dataset.state = !zone.deviceId || !reading ? 'unknown' : online ? advice.key : 'offline';
     r.button.dataset.selected = String(zone.id === selected);
     r.button.setAttribute('aria-pressed', String(zone.id === selected));
     r.button.setAttribute('aria-label', `${zone.name}, ${plantName(zone)}, ${reading ? `đất ${format(reading.soil, 0)}%` : 'chưa có số đo'}`);
     r.soil.style.background = soilColor(online ? reading?.soil : null);
-    r.rain.hidden = !zoneState(zone, garden.entry(zone.deviceId)).running;
+    r.button.dataset.running = String(controlOnline && running);
+    r.rain.hidden = !(controlOnline && running);
+    r.watering.hidden = !(controlOnline && running);
     r.label.textContent = `${zone.name} · ${!zone.deviceId ? 'chưa có ESP32' : reading && online ? `${format(reading.soil, 0)}%` : reading ? 'mất kết nối' : '–'}`;
   }
   paintDetail();
@@ -114,7 +117,7 @@ function paintDetail() {
   const zone = zones.find((z) => z.id === selected);
   $('zone-detail').hidden = !zone;
   if (!zone) return;
-  const { entry, reading, online, advice, running, water } = status(zone);
+  const { entry, reading, online, controlOnline, advice, running, water } = status(zone);
   const device = garden.getDevices().find((d) => d.id === zone.deviceId);
   setText('zd-title', zone.name);
   setText('zd-sub', `${plantName(zone)} · ${!zone.deviceId ? 'Chưa gán ESP32' : `${device?.name && device.name !== zone.deviceId ? `${device.name} · ` : ''}${zone.deviceId}`}`);
@@ -122,8 +125,8 @@ function paintDetail() {
   setText('zd-temp', reading ? format(reading.temperature) : '–');
   setText('zd-air', reading ? format(reading.airHumidity) : '–');
   setText('zd-light', reading ? format(reading.light, 0) : '–');
-  setText('zd-pump', !reading || !online ? '–' : running ? 'Đang bơm' : 'Đang tắt');
-  setText('zd-water', !reading || !online ? '–' : water === false ? 'Hết nước' : water ? 'Còn nước' : 'Không rõ');
+  setText('zd-pump', !controlOnline ? '–' : running ? 'Đang bơm' : 'Đang tắt');
+  setText('zd-water', !controlOnline ? '–' : water === false ? 'Hết nước' : water ? 'Còn nước' : 'Không rõ');
   const state = !zone.deviceId ? { text: 'Khu này chưa có ESP32 nên chưa có số đo. Bấm "Sửa" để gán thiết bị.' }
     : !reading ? { text: entry?.message || 'Đang tải số đo…' }
     : !online ? { text: `Thiết bị không gửi dữ liệu mới. Số đo cuối ${relativeTime(reading.time, Date.now())}.` }
@@ -144,26 +147,29 @@ function showResult(text, level = '', clearAfter = 0) {
 
 function paintPump(zone) {
   const state = status(zone);
+  $('zone-detail').dataset.running = String(state.controlOnline && state.running);
   const busy = garden.isBusy(zone.id);
   const left = pumpRemaining(state);
-  setText('zp-state', !zone.deviceId ? 'Khu chưa có ESP32 nên chưa điều khiển được bơm.' : !state.online ? 'Không điều khiển được vì thiết bị mất kết nối.'
+  setText('zp-state', !zone.deviceId ? 'Khu chưa có ESP32 nên chưa điều khiển được bơm.' : !state.controlOnline ? 'Chưa có trạng thái bơm mới. Vẫn có thể gửi lệnh Tắt; cần ESP32 kết nối để xác nhận.'
     : state.running ? `Đang bơm${left === null ? '' : `, còn ${formatDuration(left)}`}` : 'Bơm đang tắt');
   const mode = PUMP_MODE_NAMES[state.pump?.mode];
-  const stop = !state.running && state.online ? DEVICE_STOP_NAMES[state.pump?.stopReason] : null;
-  setText('zp-mode', state.online ? [mode && `Chế độ: ${mode}`, stop && `Lần trước: ${stop}`, state.water === false && 'Bình hết nước'].filter(Boolean).join(' · ') : '');
+  const stop = !state.running && state.controlOnline ? DEVICE_STOP_NAMES[state.pump?.stopReason] : null;
+  setText('zp-mode', state.controlOnline ? [mode && `Chế độ: ${mode}`, stop && `Lần trước: ${stop}`, state.water === false && 'Bình hết nước'].filter(Boolean).join(' · ') : '');
   const can = zonePumpControls(state, busy);
   $('zp-on').disabled = !can.on;
-  $('zp-off').disabled = !can.off;
+  $('zp-off').disabled = !can.off || garden.isStopping(zone.id);
   $('zp-auto').disabled = !can.auto;
   $('zp-duration').disabled = !can.on;
 }
 
+let commandRound = 0;
 async function command(action) {
   const zone = zones.find((z) => z.id === selected);
   if (!zone) return;
+  const round = ++commandRound;
   const seconds = action === 'on' ? Number($('zp-duration').value) || null : null;
-  const result = await garden.sendPump(zone.id, action, seconds, (text) => showResult(text));
-  if (selected === zone.id) showResult(result.text, result.ok ? 'good' : 'critical', result.ok ? 6000 : 12_000);
+  const result = await garden.sendPump(zone.id, action, seconds, (text) => { if (round === commandRound && selected === zone.id) showResult(text); });
+  if (round === commandRound && selected === zone.id) showResult(result.text, result.ok ? 'good' : 'critical', result.ok ? 6000 : 12_000);
 }
 
 function select(id) {
@@ -247,7 +253,7 @@ export function initZones() {
   $('zp-off').addEventListener('click', () => command('off'));
   $('zp-auto').addEventListener('click', () => command('auto'));
   // Đếm ngược chạy mỗi giây khi đang xem trang này.
-  setInterval(() => { if (!$('page-khu-vuon').hidden) paintDetail(); }, 1000);
+  setInterval(() => { if (!$('page-khu-vuon').hidden) paint(); }, 1000);
   $('zone-plant').replaceChildren(h('option', { value: '', textContent: 'Chọn loại cây…' }),
     ...Object.entries(PLANTS).map(([key, p]) => h('option', { value: key, textContent: p.name })));
   $('zone-form').addEventListener('submit', submit);

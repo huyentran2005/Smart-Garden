@@ -38,7 +38,7 @@ function poll(task, interval, whenHidden = false) {
     try {
       if (whenHidden || !document.hidden) await task();
     } finally {
-      setTimeout(run, interval);
+      setTimeout(run, typeof interval === 'function' ? interval() : interval);
     }
   };
   run();
@@ -79,7 +79,7 @@ if (!user) {
   addEventListener('hashchange', showPage);
   showPage();
 
-  poll(refreshGarden, 10_000);
+  poll(refreshGarden, () => current() === 'khu-vuon' ? 2000 : 10_000);
   poll(refreshWeather, 10 * 60_000);
   // Vẫn hỏi thông báo khi tab bị ẩn để còn đẩy lên máy.
   poll(() => (current() === 'thong-bao' && !document.hidden ? refreshNotifications() : refreshUnread()), 15_000, true);

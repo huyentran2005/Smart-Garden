@@ -164,6 +164,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     backendUrl: env.BACKEND_URL || 'http://localhost:8081',
     demo,
   }).listen(port, host, () => {
-    console.log(`Smart Garden: http://localhost:${port}${demo ? '  (dữ liệu giả lập)' : ''}`);
+    console.log(`Smart Garden: http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}${demo ? '  (dữ liệu giả lập)' : ''}`);
   });
 }

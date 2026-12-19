@@ -11,7 +11,7 @@ let loadError = '';
 let loaded = false;
 let round = 0;
 const listeners = new Set();
-const pending = new Set(); // mã khu đang chờ ESP32 trả lời lệnh
+const pending = new Map(); // khu -> lệnh đang chờ; lệnh tắt có thể thay thế lệnh khác
 const emit = () => listeners.forEach((fn) => fn());
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -20,6 +20,7 @@ export const getDevices = () => devices;
 export const allEntries = () => entries;
 export const entry = (deviceId) => entries.get(deviceId);
 export const isBusy = (gardenId) => pending.has(gardenId);
+export const isStopping = (gardenId) => pending.get(gardenId)?.action === 'off';
 export const isLoaded = () => loaded;
 export const lastError = () => loadError;
 export const selected = () => selectedId;
@@ -99,8 +100,9 @@ const DONE = { on: 'Đã bật bơm.', off: 'Đã tắt bơm.', auto: 'Đã chuy
 
 // Gửi lệnh tới ESP32 của một khu rồi chờ nó trả lời (backend gửi lại tối đa 3 lần trong khoảng 25 giây).
 export async function sendPump(gardenId, action, seconds, progress = () => {}) {
-  if (pending.has(gardenId)) return { ok: false, text: 'Đang xử lý một lệnh khác cho khu này.' };
-  pending.add(gardenId);
+  if (pending.has(gardenId) && (action !== 'off' || pending.get(gardenId).action === 'off')) return { ok: false, text: 'Đang xử lý một lệnh khác cho khu này.' };
+  const request = { action };
+  pending.set(gardenId, request);
   emit();
   try {
     progress('Đang gửi lệnh…');
@@ -112,6 +114,7 @@ export async function sendPump(gardenId, action, seconds, progress = () => {}) {
       progress('Đã gửi, đang chờ thiết bị trả lời…');
       for (let i = 0; i < 40 && !outcome; i++) {
         await sleep(1000);
+        if (pending.get(gardenId) !== request) return { ok: false, text: 'Lệnh trước đã được thay bằng lệnh tắt bơm.' };
         const response = await api.getCommand(gardenId, commandId);
         outcome = response.ok ? commandOutcome(response.body) : null;
         if (response.status === 401) break;
@@ -120,7 +123,7 @@ export async function sendPump(gardenId, action, seconds, progress = () => {}) {
     if (!outcome) return { ok: false, text: 'Chưa nhận được phản hồi từ thiết bị. Hãy xem trạng thái bơm trước khi gửi lại.' };
     return outcome.ok ? { ok: true, text: DONE[action] } : outcome;
   } finally {
-    pending.delete(gardenId);
+    if (pending.get(gardenId) === request) pending.delete(gardenId);
     await refreshGarden();
   }
 }

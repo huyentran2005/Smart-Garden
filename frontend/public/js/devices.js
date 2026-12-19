@@ -7,14 +7,19 @@ import * as garden from './garden.js';
 export function refreshDevices() {
   if ($('page-thiet-bi').hidden) return;
   const zones = garden.getZones();
+  setText('device-count', `${garden.getDevices().length} thiết bị`);
   const items = garden.getDevices().map((d) => {
     const zone = zones.find((z) => z.deviceId === d.id);
     const reading = garden.entry(d.id)?.reading;
-    const state = !zone ? 'Chưa gán cho khu nào, nên chưa xem được số đo.'
+    const online = !!reading && Date.now() - reading.time < STALE_AFTER_MS;
+    const state = !zone ? 'Chưa gán khu'
       : !reading ? 'Chưa nhận được dữ liệu'
         : Date.now() - reading.time < STALE_AFTER_MS ? 'Đang gửi dữ liệu' : `Mất kết nối, số đo cuối ${relativeTime(reading.time, Date.now())}`;
-    return h('li', {},
-      h('span', { className: 'grow' }, h('strong', {}, d.name), d.id, state, zone ? `Đang dùng cho: ${zone.name}` : ''));
+    return h('li', { className: 'device-card' },
+      h('span', { className: 'device-chip', 'aria-hidden': 'true' }, 'ESP', h('small', {}, '32')),
+      h('div', { className: 'grow device-info' }, h('strong', {}, d.name), h('code', { className: 'device-code' }, d.id),
+        h('span', { className: 'device-zone' }, zone ? `Khu vườn · ${zone.name}` : 'Chưa gán vào khu vườn')),
+      h('span', { className: 'device-status', 'data-online': String(!!zone && online) }, h('i', { 'aria-hidden': 'true' }), state));
   });
   const message = garden.lastError() && !garden.isLoaded() ? garden.lastError() : garden.isLoaded() ? 'Chưa có thiết bị nào. Thêm ESP32 ở khung phía trên.' : 'Đang tải…';
   $('device-list').replaceChildren(...(items.length ? items : [h('li', {}, message)]));
