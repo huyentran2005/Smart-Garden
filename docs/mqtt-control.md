@@ -40,7 +40,7 @@ tương lai tại lúc gửi, nên cho khoảng 30–60 giây để lệnh đư�
 | --- | --- |
 | `pump_on` | Bật thủ công. `durationSeconds` là số nguyên 1–900; bỏ qua hoặc null mặc định 900 giây. Khi bơm đang chạy, từ chối lệnh bật mới để không kéo dài thời lượng. |
 | `pump_off` | Tắt bơm và giữ chế độ `manual_off`, không tự bật theo độ ẩm đất. |
-| `pump_auto` | Trở lại chế độ tự động: bật dưới 30% độ ẩm đất, tắt từ 45%. Nếu đang chạy, vẫn giữ giới hạn 15 phút tính từ lúc bơm bắt đầu. |
+| `pump_auto` | Trở lại rulebase tự động và mở khóa lỗi R4. Nếu đang chạy, giữ thời hạn hiện tại của xung hoặc lệnh thủ công. Xem [luật tưới](irrigation-rules.md). |
 
 `pump_on` và `pump_auto` **bắt buộc có expiresAt** vì có thể làm bơm chạy.
 Chấp nhận chuỗi UTC chính xác `YYYY-MM-DDTHH:mm:ssZ` hoặc số nguyên Unix
@@ -117,7 +117,10 @@ phát Will sau khi phát hiện kết nối mất; offline không có nghĩa bơ
 ESP32 tiếp tục tính thời lượng và kiểm tra an toàn khi mất Wi-Fi/MQTT.
 
 `stopReason`: `BOOT`, `NONE` (đang chạy), `MANUAL_OFF`, `WATER_EMPTY`,
-`DURATION_REACHED`, `MAX_RUN_TIME`, `SOIL_TARGET_REACHED`.
+`DURATION_REACHED`, `MAX_RUN_TIME`, `SOIL_TARGET_REACHED`,
+`SOIL_SENSOR_FAULT`, `SOIL_NO_RESPONSE`, `DEVICE_ERROR`.
+Rulebase thêm mode `automatic_locked` khi đất không phản hồi sau tưới;
+`pump_auto` mở khóa sau khi đã kiểm tra cảm biến và đường nước.
 
 Giữ debounce phao nước 1 giây, thời gian nghỉ 60 giây và giới hạn chạy
 15 phút. Chế độ tưới tự động vẫn chạy độc lập với backend. Status không
@@ -135,7 +138,7 @@ Build: `pio run`.
 Test logic trên máy tính (PowerShell, cần g++ và thư viện đã được PlatformIO tải):
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -Werror -Itest/native/support -Iinclude -I.pio/libdeps/esp32doit-devkit-v1/ArduinoJson/src src/pump_control.cpp src/mqtt_command.cpp src/command_history.cpp test/native/test_mqtt_pump.cpp -o .pio/mqtt-pump-tests.exe
+g++ -std=c++17 -Wall -Wextra -Werror -Itest/native/support -Iinclude -I.pio/libdeps/esp32doit-devkit-v1/ArduinoJson/src src/pump_control.cpp src/irrigation/irrigation_rules.cpp src/mqtt_command.cpp src/command_history.cpp test/native/test_mqtt_pump.cpp -o .pio/mqtt-pump-tests.exe
 & .pio/mqtt-pump-tests.exe
 ```
 

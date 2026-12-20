@@ -13,65 +13,263 @@
 <body class="stale">
   <header>
     <div class="wrap">
-      <h1 lang="en">Smart Garden</h1>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M10 29C8 14 19 8 31 9c1 13-5 23-18 21" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="m10 32 15-16M17 24v-7m0 7h7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span>
+        <div><p class="eyebrow">MỘT CHÚT XANH MỖI NGÀY</p><h1 lang="en">Smart Garden<span class="brand-dot">.</span></h1></div>
+      </div>
+      <p id="user-box" class="userbox" hidden><span id="user-name"></span><button id="btn-logout" type="button">Đăng xuất</button></p>
       <p id="connection" role="status">Đang kết nối</p>
     </div>
   </header>
 
+  <nav class="wrap" aria-label="Các trang">
+    <a href="#tong-quan">Tổng quan</a>
+    <a href="#thiet-bi">Thiết bị</a>
+    <a href="#khu-vuon">Khu vườn</a>
+    <a href="#lich-tuoi">Lịch tưới</a>
+    <a href="#thong-ke">Thống kê</a>
+    <a href="#thoi-tiet">Thời tiết</a>
+    <a href="#thong-bao">Thông báo <span id="unread" class="count" hidden></span></a>
+  </nav>
+
   <main class="wrap">
+    <div id="page-tong-quan" class="page">
     <ul id="alerts" aria-live="polite"></ul>
 
-    <div class="cards">
-      <section class="card soil" aria-labelledby="soil-title">
-        <h2 id="soil-title">Độ ẩm đất</h2>
-        <div class="visual">
-          <div id="soil-gauge" class="gauge soil-gauge" data-state="unknown" aria-hidden="true">
-            <div class="fill"></div>
-            <span class="mark mark-off"><span>45%</span></span>
-            <span class="mark mark-on"><span>30%</span></span>
-          </div>
-        </div>
-        <p class="big"><span id="soil-value">–</span><small>%</small></p>
-        <p id="soil-state" class="badge">Chưa có số đo</p>
-        <p class="hint">Tưới tự động bật bơm khi dưới 30% và dừng khi đạt 45%.</p>
-      </section>
+    <section id="ov-empty" class="panel" hidden>
+      <h2>Chưa có khu vườn nào</h2>
+      <p>Thêm ESP32 ở trang <a href="#thiet-bi">Thiết bị</a>, rồi tạo khu và gán thiết bị ở trang <a href="#khu-vuon">Khu vườn</a>.</p>
+    </section>
 
-      <section class="card tank" aria-labelledby="tank-title">
-        <h2 id="tank-title">Bình nước</h2>
-        <div class="visual">
-          <div id="tank-gauge" class="gauge tank-gauge" data-state="unknown" aria-hidden="true">
-            <div class="fill"></div>
-          </div>
-        </div>
-        <p id="water" class="tank-state">Không rõ</p>
-        <p id="water-note" class="hint">Đang chờ dữ liệu từ ESP32.</p>
-      </section>
+    <section id="ov-tiles" class="panel" aria-labelledby="ov-title" hidden>
+      <div class="head"><h2 id="ov-title">Tình hình cả vườn</h2><p id="ov-total" class="hint"></p></div>
+      <dl class="tiles">
+        <div><dt>Cần tưới</dt><dd id="ov-dry">0</dd></div>
+        <div><dt>Đang bơm</dt><dd id="ov-pumping">0</dd></div>
+        <div><dt>Hết nước</dt><dd id="ov-noWater">0</dd></div>
+        <div><dt>Mất kết nối</dt><dd id="ov-offline">0</dd></div>
+      </dl>
+    </section>
 
-      <section id="pump" class="card pump" aria-labelledby="pump-title">
-        <h2 id="pump-title">Máy bơm</h2>
-        <div class="visual">
-          <div class="pump-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 2.5C8 8 5.5 11.700 5.500 15a6.500 6.500 0 0 0 13 0c0-3.300-2.500-7-6.500-12.500Z"/></svg>
-          </div>
-          <p id="pump-state" class="pump-state">Đang kết nối</p>
-          <p id="pump-mode"></p>
-        </div>
-        <div class="buttons">
-          <button id="btn-on" type="button" class="primary" disabled>Bật bơm</button>
-          <button id="btn-off" type="button">Tắt bơm</button>
-          <button id="btn-auto" type="button" class="wide" disabled>Bật tưới tự động</button>
-        </div>
-        <p id="pump-result" class="result" role="status"></p>
-        <p id="pump-problem" class="problem"></p>
-        <p class="hint">Bơm tối đa 900 giây, nghỉ 60 giây. Điều khiển thủ công sẽ tạm dừng tưới tự động.</p>
+    <div id="ov-zones" class="zone-cards"></div>
+
+    <div class="pair">
+      <section class="panel" aria-labelledby="next-title">
+        <h2 id="next-title">Lịch tưới tiếp theo</h2>
+        <p id="next-home" class="lead">Đang tải</p>
+        <a href="#lich-tuoi">Quản lý lịch tưới</a>
+      </section>
+      <section class="panel" aria-labelledby="weather-home-title">
+        <h2 id="weather-home-title">Thời tiết ngoài trời</h2>
+        <p id="weather-home" class="lead">Đang tải</p>
+        <a href="#thoi-tiet">Xem dự báo</a>
+      </section>
+    </div>
+    </div>
+
+    <div id="page-dang-nhap" class="page" hidden>
+      <section class="panel auth">
+        <h2 id="auth-title">Đăng nhập</h2>
+        <form id="auth-form" novalidate>
+          <label class="field">Email<input id="auth-email" type="email" autocomplete="email" maxlength="254"></label>
+          <label class="field">Mật khẩu (8–72 ký tự)<input id="auth-password" type="password" autocomplete="current-password" maxlength="72"></label>
+          <label id="auth-confirm-field" class="field" hidden>Nhập lại mật khẩu<input id="auth-confirm" type="password" autocomplete="new-password" maxlength="72"></label>
+          <p id="auth-error" class="problem" role="alert"></p>
+          <button id="auth-submit" class="primary" type="submit">Đăng nhập</button>
+          <button id="auth-switch" type="button"></button>
+        </form>
       </section>
     </div>
 
-    <dl class="metrics">
-      <div class="temp"><dt>Nhiệt độ không khí</dt><dd><span id="temperature">–</span><small>°C</small></dd></div>
-      <div class="humid"><dt>Độ ẩm không khí</dt><dd><span id="air-humidity">–</span><small>%</small></dd></div>
-      <div class="sun"><dt>Ánh sáng</dt><dd><span id="light">–</span><small>lux</small></dd></div>
-    </dl>
+    <div id="page-thiet-bi" class="page" hidden>
+      <section class="panel device-add-panel">
+        <div class="section-heading"><p class="eyebrow">KẾT NỐI MỚI</p><h2>Thêm ESP32</h2><p class="hint">Đưa một góc vườn mới lên hệ thống.</p></div>
+        <form id="device-form" class="row" novalidate>
+          <label class="field">Mã thiết bị<input id="device-id" placeholder="vuon-01" maxlength="32" autocomplete="off"></label>
+          <label class="field">Tên gọi<input id="device-name" placeholder="Chậu ban công" maxlength="100" autocomplete="off"></label>
+          <button id="device-add" class="primary" type="submit">Thêm thiết bị</button>
+        </form>
+        <p id="device-message" class="result" role="status"></p>
+        <p class="hint">Nhập đúng mã đã đặt trên trang cấu hình Wi-Fi của ESP32 (1–32 ký tự, phân biệt chữ hoa và chữ thường, ví dụ vuon-01). Mỗi ESP32 dùng một mã riêng.</p>
+      </section>
+      <section class="panel device-list-panel">
+        <div class="head"><div class="section-heading"><p class="eyebrow">BỘ ĐIỀU KHIỂN</p><h2>Thiết bị của bạn</h2></div><span id="device-count" class="soft-label">0 thiết bị</span></div>
+        <ul id="device-list" class="list"></ul>
+      </section>
+    </div>
+
+    <div id="page-khu-vuon" class="page" hidden>
+      <section class="panel garden-scene-panel">
+        <div class="head">
+          <div class="section-heading"><p class="eyebrow">GÓC VƯỜN CỦA BẠN</p><h2>Mỗi ngày, xanh thêm một chút.</h2></div>
+          <label class="check scene-rotate">Góc nhìn <input id="rotate" type="range" min="-180" max="180" value="-35" aria-label="Xoay khu vườn"></label>
+        </div>
+        <p id="zone-empty" class="hint"></p>
+        <div id="scene" class="scene" style="--rz: -35deg"><div class="scene-caption"><span class="scene-dot"></span> KHU VƯỜN TRỰC TIẾP</div><div id="board" class="board"></div><div class="scene-legend"><span><i class="legend-dot healthy"></i>Đủ ẩm</span><span><i class="legend-dot dry"></i>Cần nước</span><span><i class="legend-dot watering"></i>Đang tưới</span></div></div>
+        <p class="hint scene-help">Chọn một luống để xem số đo và điều khiển. Hiệu ứng mưa xuất hiện khi ESP32 xác nhận bơm đang chạy.</p>
+      </section>
+      <section id="zone-detail" class="panel" hidden aria-live="polite">
+        <div class="head">
+          <div><h2 id="zd-title"></h2><p id="zd-sub" class="hint"></p></div>
+          <button id="zd-edit" type="button">Sửa</button>
+        </div>
+        <p id="zd-advice" class="lead"></p>
+        <dl class="facts">
+          <div><dt>Độ ẩm đất</dt><dd><span id="zd-soil"></span> %</dd></div>
+          <div><dt>Nhiệt độ</dt><dd><span id="zd-temp"></span> °C</dd></div>
+          <div><dt>Độ ẩm không khí</dt><dd><span id="zd-air"></span> %</dd></div>
+          <div><dt>Ánh sáng</dt><dd><span id="zd-light"></span> lux</dd></div>
+          <div><dt>Máy bơm</dt><dd id="zd-pump"></dd></div>
+          <div><dt>Bình nước</dt><dd id="zd-water"></dd></div>
+        </dl>
+        <div class="pumpbox">
+          <h3><span class="pump-indicator" aria-hidden="true"></span> Điều khiển tưới</h3>
+          <p id="zp-state" class="lead"></p>
+          <p id="zp-mode" class="hint"></p>
+          <label class="field">Thời gian tưới
+            <select id="zp-duration">
+              <option value="5" selected>5 giây (thử bơm)</option>
+              <option value="10">10 giây</option>
+              <option value="">Mặc định của thiết bị (15 phút)</option>
+              <option value="30">30 giây</option>
+              <option value="60">1 phút</option>
+              <option value="180">3 phút</option>
+              <option value="300">5 phút</option>
+              <option value="600">10 phút</option>
+              <option value="900">15 phút</option>
+            </select>
+          </label>
+          <p class="hint">Nút Tắt chuyển sang chế độ tắt thủ công.</p>
+          <div class="buttons">
+            <button id="zp-on" type="button" class="primary" disabled>Bật bơm</button>
+            <button id="zp-off" type="button" disabled>Tắt bơm</button>
+            <button id="zp-auto" type="button" class="wide" disabled>Bật tưới tự động</button>
+          </div>
+          <p id="zp-result" class="result" role="status"></p>
+          <p class="hint">Lệnh chỉ gửi tới ESP32 của khu này, các khu khác không bị ảnh hưởng. Bơm tối đa 15 phút mỗi lần và cần nghỉ 60 giây trước khi bật lại.</p>
+        </div>
+      </section>
+      <dialog id="zone-dialog" aria-labelledby="zone-dialog-title">
+        <form id="zone-form">
+          <h2 id="zone-dialog-title">Thêm khu</h2>
+          <label class="field">Tên khu<input id="zone-name" maxlength="100" autocomplete="off"></label>
+          <label class="field">Loại cây<select id="zone-plant"></select></label>
+          <label class="field">Thiết bị ESP32<select id="zone-device"></select></label>
+          <p id="zone-device-note" class="hint" role="status"></p>
+          <p id="zone-error" class="problem" role="alert"></p>
+          <div class="row">
+            <button id="zone-save" class="primary" type="submit">Lưu khu</button>
+            <button id="zone-cancel" type="button">Hủy</button>
+            <button id="zone-reload" type="button">Thêm ESP32</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+
+    <div id="page-lich-tuoi" class="page" hidden>
+      <section class="panel">
+        <label class="field">Khu <select id="pick-schedule"></select></label>
+        <h2>Lượt tưới sắp tới</h2>
+        <p id="next-schedule" class="lead">Đang tải</p>
+        <div class="row"><button id="btn-skip" type="button" disabled>Bỏ qua lượt này</button></div>
+      </section>
+      <section class="panel">
+        <h2 id="form-title">Thêm lịch tưới</h2>
+        <form id="schedule-form">
+          <fieldset><legend>Ngày trong tuần</legend><div id="days" class="chips"></div></fieldset>
+          <div class="row">
+            <label class="field">Giờ bắt đầu <input id="start-time" type="time" required value="06:00"></label>
+            <label class="field">Thời lượng (giây) <input id="schedule-duration" type="number" required min="1" max="900" value="60"></label>
+            <label class="check"><input id="schedule-enabled" type="checkbox" checked> Bật lịch này</label>
+          </div>
+          <div class="row">
+            <button id="btn-save" type="submit" class="primary">Thêm lịch</button>
+            <button id="btn-cancel" type="button" hidden>Hủy sửa</button>
+          </div>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="head">
+          <h2>Các lịch đã đặt</h2>
+          <button id="btn-all-on" type="button">Bật tất cả</button>
+          <button id="btn-all-off" type="button">Tắt tất cả</button>
+          <button id="btn-delete-all" type="button" class="danger">Xóa tất cả</button>
+        </div>
+        <p id="schedule-message" class="result" role="status"></p>
+        <ul id="schedule-list" class="list"></ul>
+        <p class="hint">Tắt hoặc xóa lịch không dừng lượt đang tưới. Muốn dừng, bấm “Tắt bơm” ở trang Tổng quan.</p>
+      </section>
+    </div>
+
+    <div id="page-thong-ke" class="page" hidden>
+      <section class="panel">
+        <form id="range-form" class="row">
+          <label class="field">Khu <select id="pick-stats"></select></label>
+          <label class="field">Từ ngày <input id="from" type="date" required></label>
+          <label class="field">Đến ngày <input id="to" type="date" required></label>
+          <button type="submit" class="primary">Xem thống kê</button>
+          <button type="button" data-days="1">Hôm nay</button>
+          <button type="button" data-days="7">7 ngày</button>
+          <button type="button" data-days="30">30 ngày</button>
+        </form>
+        <p id="stats-message" class="result" role="status"></p>
+      </section>
+      <section class="panel">
+        <h2>Cảm biến</h2>
+        <p id="sample-note" class="hint"></p>
+        <div id="summary" class="summary"></div>
+        <div class="charts">
+          <figure><figcaption>Độ ẩm đất (%)</figcaption><div class="chart" id="chart-soil"></div></figure>
+          <figure><figcaption>Nhiệt độ (°C)</figcaption><div class="chart" id="chart-temperature"></div></figure>
+          <figure><figcaption>Độ ẩm không khí (%)</figcaption><div class="chart" id="chart-airHumidity"></div></figure>
+          <figure><figcaption>Ánh sáng (lux)</figcaption><div class="chart" id="chart-light"></div></figure>
+        </div>
+        <details><summary>Xem bảng số liệu</summary><div class="scroll"><table id="series-table"></table></div></details>
+      </section>
+      <section class="panel">
+        <h2>Lịch sử tưới</h2>
+        <p id="water-total" class="lead"></p>
+        <figure><figcaption>Tổng thời gian tưới mỗi ngày (phút)</figcaption><div class="chart" id="chart-watering"></div></figure>
+        <label class="check"><input id="attempts" type="checkbox"> Hiện cả lượt bị bỏ qua hoặc lỗi</label>
+        <div class="scroll"><table id="runs-table"></table></div>
+        <p class="hint">Dấu ≈ là thời lượng ước tính từ số đo cảm biến.</p>
+      </section>
+    </div>
+
+    <div id="page-thoi-tiet" class="page" hidden>
+      <section class="panel">
+        <h2 id="weather-title">Thời tiết</h2>
+        <p id="weather-message" class="result" role="status"></p>
+        <p id="weather-now" class="lead"></p>
+        <div id="daily" class="summary"></div>
+      </section>
+      <section class="panel">
+        <h2>24 giờ tới</h2>
+        <div class="scroll"><table id="hourly-table"></table></div>
+        <p class="hint"><a id="attribution" href="https://open-meteo.com" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a></p>
+      </section>
+    </div>
+
+    <div id="page-thong-bao" class="page" hidden>
+      <section class="panel">
+        <h2>Thông báo trên máy</h2>
+        <p id="push-state" role="status"></p>
+        <div class="row">
+          <button id="btn-push" class="primary" type="button" hidden></button>
+          <button id="btn-push-test" type="button" hidden>Gửi thử</button>
+        </div>
+        <p class="hint">Giữ trang web mở (có thể thu nhỏ hoặc chuyển sang tab khác). Đóng trang thì không nhận được. Khi ẩn lâu, thông báo có thể đến chậm khoảng một phút.</p>
+      </section>
+      <section class="panel">
+        <div class="head">
+          <h2>Thông báo</h2>
+          <label class="check"><input id="unread-only" type="checkbox"> Chỉ xem chưa đọc</label>
+          <button id="btn-read-all" type="button">Đánh dấu đã đọc tất cả</button>
+        </div>
+        <p id="notification-message" class="result" role="status"></p>
+        <ul id="notification-list" class="list"></ul>
+      </section>
+    </div>
   </main>
 </body>
 </html>

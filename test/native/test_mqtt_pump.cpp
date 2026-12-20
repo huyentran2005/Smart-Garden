@@ -2,6 +2,7 @@
 #include "mqtt_command.h"
 #include "command_history.h"
 #include "config.h"
+#include "irrigation_rules.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <cassert>
@@ -14,6 +15,7 @@ static unsigned long clockMs = 0;
 static bool running = false;
 static bool water = true;
 static float soil = 50;
+static bool soilValid = true;
 static unsigned starts = 0;
 
 unsigned long millis() { return clockMs; }
@@ -23,11 +25,15 @@ void turnOffPump() { running = false; }
 bool isPumpRunning() { return running; }
 bool isWaterAvailable() { return water; }
 float soil_read_percent() { return soil; }
+int soil_read_raw() { return soilValid ? 2000 : 4095; }
+bool soil_raw_is_valid(int raw) { return raw != 4095; }
+float soil_percent_from_raw(int) { return soil; }
 
 static void reset(){
     clockMs = 0;
     water = true;
     soil = 50;
+    soilValid = true;
     starts = 0;
     pump_control_init();
 }
@@ -92,14 +98,22 @@ static void testPump(){
     soil = 20;
     clockMs = 1000;
     pump_control_update();
+    assert(!running); // Never water before the first environment sample.
+    pump_control_sample(22, 65, 20000, 0);
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
     assert(running);
-    clockMs += PUMP_MAX_RUN_TIME;
+    assert(pump_control_state().remainingSeconds == 8); // 150 ml at 20 ml/s.
+    clockMs += irrigation_pulse_duration_ms(IRRIGATION_PULSE_MAX_ML);
     pump_control_update();
     assert(!running);
-    clockMs += PUMP_COOLDOWN_TIME;
+    clockMs += IRRIGATION_SOAK_TIME - 1;
+    pump_control_update();
+    assert(!running);
+    clockMs += PUMP_CONTROL_INTERVAL;
     pump_control_update();
     assert(running);
-    soil = 45;
+    soil = SOIL_TARGET_PERCENT;
     clockMs += PUMP_CONTROL_INTERVAL;
     pump_control_update();
     assert(!running);
@@ -110,6 +124,9 @@ static void testPump(){
     assert(!running);
     pump_control_command({PumpCommand::Automatic, 0});
     pump_control_update();
+    assert(!running); // A manual override must not bypass the session interval.
+    clockMs += IRRIGATION_SESSION_INTERVAL;
+    pump_control_update();
     assert(running);
 
     reset();
@@ -119,6 +136,115 @@ static void testPump(){
     pump_control_update();
     assert(!running);
     std::cout << "PASS duration, cooldown, water safety, automatic watering and clock wrap\n";
+}
+
+static void testRulebaseIntegration(){
+    reset();
+    soil = 20;
+    pump_control_sample(22, 65, 20000, 0);
+    clockMs = PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(running);
+    soilValid = false;
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(!running);
+    assert(std::strcmp(pump_control_state().stopReason, "SOIL_SENSOR_FAULT") == 0);
+
+    reset();
+    soil = 20;
+    pump_control_sample(22, 65, 20000, 0);
+    clockMs = PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(running);
+    water = false;
+    ++clockMs; // Safety must run before the next one-second rule check.
+    pump_control_update();
+    assert(!running);
+    assert(std::strcmp(pump_control_state().stopReason, "WATER_EMPTY") == 0);
+
+    reset();
+    soil = 20;
+    pump_control_sample(22, 65, 20000, 0);
+    clockMs = PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    clockMs += irrigation_pulse_duration_ms(IRRIGATION_PULSE_MAX_ML);
+    pump_control_update();
+    assert(!running);
+    assert(pump_control_command({PumpCommand::TurnOff, 0}).accepted);
+    clockMs += IRRIGATION_SOAK_TIME;
+    pump_control_update();
+    assert(!running && starts == 1); // Off during soak cancels the next pulse.
+
+    reset();
+    soil = 20;
+    pump_control_sample(22, 65, 20000, 0);
+    clockMs = PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    for(int pulse = 0; pulse < 2; ++pulse){
+        assert(running);
+        clockMs += irrigation_pulse_duration_ms(IRRIGATION_PULSE_MAX_ML);
+        pump_control_update();
+        assert(!running);
+        clockMs += IRRIGATION_SOAK_TIME;
+        pump_control_update();
+    }
+    assert(!running && starts == 2);
+    assert(std::strcmp(pump_control_state().mode, "automatic_locked") == 0);
+    clockMs += IRRIGATION_SESSION_INTERVAL;
+    pump_control_update();
+    assert(!running); // R4 lock survives the normal session wait.
+    assert(pump_control_command({PumpCommand::Automatic, 0}).accepted);
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(running);
+    assert(pump_control_command({PumpCommand::TurnOff, 0}).accepted);
+    clockMs += IRRIGATION_SOAK_TIME;
+    pump_control_update();
+    assert(!running); // Off cancels the whole session, not just this pulse.
+
+    reset();
+    assert(pump_control_command({PumpCommand::TurnOn, 5}).accepted);
+    clockMs = 4000;
+    assert(pump_control_command({PumpCommand::Automatic, 0}).accepted);
+    assert(pump_control_state().remainingSeconds == 1);
+    clockMs = 5000;
+    pump_control_update();
+    assert(!running); // Switching to auto cannot extend a manual deadline.
+
+    reset();
+    soil = 40;
+    // 2026-12-12 12:00 UTC = 19:00 GMT+7. MQTT uses UTC SNTP.
+    pump_control_sample(22, 65, 20000, 1797076800LL);
+    clockMs = PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(!running);
+    pump_control_sample(22, 65, 20000, 1797112800LL); // 05:00 local next day.
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(!running);
+    pump_control_sample(22, 65, 20000, 1797120000LL); // 07:00 local.
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(running);
+
+    reset();
+    soil = 20;
+    pump_control_sample(22, 65, 20000, 1797033600LL);
+    // Manual watering is counted toward the automatic daily budget.
+    assert(pump_control_command({PumpCommand::TurnOn, 150}).accepted);
+    clockMs = 150000;
+    pump_control_update();
+    assert(!running);
+    pump_control_command({PumpCommand::Automatic, 0});
+    clockMs += PUMP_COOLDOWN_TIME;
+    pump_control_update();
+    assert(!running);
+    pump_control_sample(22, 65, 20000, 1797120000LL); // New local day.
+    clockMs += PUMP_CONTROL_INTERVAL;
+    pump_control_update();
+    assert(running);
+    std::cout << "PASS rulebase pulses, sensor safety, lock/unlock, MQTT overrides, local night and daily budget\n";
 }
 
 static void testHistory(){
@@ -151,5 +277,6 @@ static void testHistory(){
 int main(){
     testProtocol();
     testPump();
+    testRulebaseIntegration();
     testHistory();
 }

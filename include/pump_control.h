@@ -25,6 +25,9 @@ struct PumpState {
 };
 
 void pump_control_init();
+// Feed sampled weather and UTC time; the controller applies GMT+7 itself,
+// independently of the timezone configured by the MQTT clock sync.
+void pump_control_sample(float temperature, float airHumidity, float light, int64_t utcSeconds);
 void pump_control_update();
 PumpResult pump_control_command(const PumpRequest& request);
 PumpState pump_control_state();

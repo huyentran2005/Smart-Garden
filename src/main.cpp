@@ -8,6 +8,7 @@
 #include "cloud.h"
 #include "pump_control.h"
 #include <Wire.h>
+#include <time.h>
 
 static unsigned long lastSample = 0;
 static bool lightReady = false;
@@ -39,6 +40,9 @@ void loop() {
         const bool dhtReady = dht_read(temperature, airHumidity);
         const float soilMoisture = soil_read_percent();
         const float light = lightReady ? bh1750_read() : -1.0f;
+
+        pump_control_sample(dhtReady ? temperature : NAN,
+                            dhtReady ? airHumidity : NAN, light, time(nullptr));
 
         const bool pumpRunning = isPumpRunning();
         const bool waterAvailable = isWaterAvailable();
@@ -72,6 +76,9 @@ void loop() {
             pumpRunning,
             waterAvailable
         };
+
+        Serial.printf("POT_SAMPLE,%.2f,%.2f,%.2f,%.2f\n",
+                      soilMoisture, temperature, airHumidity, light);
 
         if (cloud_has_pending() || !mqtt_send(data)) {
             if (!cloud_save_offline(data)) {
