@@ -36,13 +36,15 @@ services:
   hivemq:
     build: ./deploy/hivemq
     restart: unless-stopped
+    group_add:
+      - "10001"
     ports:
       - "${MQTT_BIND:-127.0.0.1}:${MQTT_PUBLIC_PORT:-18883}:1883"
     volumes:
       - mqttdata:/opt/hivemq/data
       - type: bind
-        source: ${MQTT_CREDENTIALS_FILE:-./deploy/hivemq/credentials.xml}
-        target: /opt/hivemq/extensions/hivemq-file-rbac-extension/conf/credentials.xml
+        source: ${MQTT_CONFIG_DIR:-./deploy/mqtt-config}
+        target: /opt/hivemq/extensions/hivemq-file-rbac-extension/conf
         read_only: true
         bind:
           create_host_path: false
@@ -65,6 +67,15 @@ services:
       MQTT_PORT: "1883"
       MQTT_USERNAME: ${PROD_MQTT_USERNAME:?Set PROD_MQTT_USERNAME in .env.prod}
       MQTT_PASSWORD: ${PROD_MQTT_PASSWORD:?Set PROD_MQTT_PASSWORD in .env.prod}
+      APP_PROVISIONING_CREDENTIALS: /mqtt-config/credentials.xml
+      APP_PROVISIONING_HOST: ${MQTT_DEVICE_HOST:-}
+      APP_PROVISIONING_PORT: ${MQTT_DEVICE_PORT:-1883}
+    volumes:
+      - type: bind
+        source: ${MQTT_CONFIG_DIR:-./deploy/mqtt-config}
+        target: /mqtt-config
+        bind:
+          create_host_path: false
 
   frontend:
     build: ./frontend

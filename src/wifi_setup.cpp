@@ -1,10 +1,15 @@
 #include "wifi_setup.h"
 #include "wifi_setup_page.h"
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <PubSubClient.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
 
 static constexpr unsigned long CONNECT_TIMEOUT = 20000UL;
 static constexpr unsigned long RETRY_DELAY = 30000UL;
@@ -16,9 +21,15 @@ static void registerSetupRoutes(WebServer& server);
 static String savedSsid;
 static String savedPassword;
 static String savedDeviceId;
+static MqttSettings savedMqtt;
 static String candidateSsid;
 static String candidatePassword;
 static String candidateDeviceId;
+static MqttSettings candidateMqtt;
+static unsigned long configurationRevision = 0;
+static unsigned long lastMqttProbe = 0;
+static unsigned long setupPressedAt = 0;
+static bool setupButtonHandled = false;
 static String message;
 static bool portalActive = false;
 static bool connecting = false;
@@ -42,6 +53,9 @@ static bool validDeviceId(const String& id){
 const String& wifi_device_id(){
     return savedDeviceId;
 }
+
+const MqttSettings& wifi_mqtt_settings(){ return savedMqtt; }
+unsigned long wifi_configuration_revision(){ return configurationRevision; }
 
 static void startPortal(){
     if(portalActive) return;
@@ -71,28 +85,76 @@ static void beginConnection(const String& ssid, const String& password){
     attemptStarted = millis();
 }
 
+static MqttSettings initialMqtt(){
+#if defined(MQTT_SERVER) && defined(MQTT_PORT) && defined(MQTT_USERNAME) && defined(MQTT_PASSWORD)
+    return {MQTT_SERVER, MQTT_PORT, MQTT_USERNAME, MQTT_PASSWORD};
+#else
+    return {"smartgarden.ap.vn", 1883, "", ""};
+#endif
+}
+
+static bool loadVersionedConfig(Preferences& preferences){
+    StaticJsonDocument<1024> configuration;
+    if(deserializeJson(configuration, preferences.getString("config-v2", ""))) return false;
+    const String deviceId = configuration["id"].as<String>();
+    const String ssid = configuration["ssid"].as<String>();
+    const String mqttHost = configuration["mqttHost"].as<String>();
+    const unsigned int mqttPort = configuration["mqttPort"] | 0U;
+    if(!validDeviceId(deviceId) || ssid.isEmpty() || mqttHost.isEmpty() || mqttPort == 0 || mqttPort > 65535){
+        return false;
+    }
+    savedDeviceId = deviceId;
+    savedSsid = ssid;
+    savedPassword = configuration["wifiPassword"].as<String>();
+    savedMqtt = {mqttHost, static_cast<uint16_t>(mqttPort),
+                 configuration["mqttUsername"].as<String>(), configuration["mqttPassword"].as<String>()};
+    return true;
+}
+
+static bool storeCandidate(){
+    StaticJsonDocument<1024> configuration;
+    configuration["id"] = candidateDeviceId;
+    configuration["ssid"] = candidateSsid;
+    configuration["wifiPassword"] = candidatePassword;
+    configuration["mqttHost"] = candidateMqtt.host;
+    configuration["mqttPort"] = candidateMqtt.port;
+    configuration["mqttUsername"] = candidateMqtt.username;
+    configuration["mqttPassword"] = candidateMqtt.password;
+    String encoded;
+    if(configuration.overflowed() || serializeJson(configuration, encoded) == 0) return false;
+    Preferences preferences;
+    if(!preferences.begin("garden-wifi", false)) return false;
+    const bool stored = preferences.putString("config-v2", encoded) == encoded.length();
+    preferences.end();
+    return stored;
+}
+
 void wifi_init(){
     WiFi.mode(WIFI_STA);
     WiFi.persistent(false);
     WiFi.setAutoReconnect(false);
+    pinMode(0, INPUT_PULLUP); // BOOT button on the ESP32 DevKit V1.
+    savedMqtt = initialMqtt();
     Preferences preferences;
     if(preferences.begin("garden-wifi", true)){
-        // Commit ID, SSID and password in one NVS value to avoid mixed settings.
-        const String configuration = preferences.getString("config", "");
-        const int first = configuration.indexOf('\n');
-        const int second = first > 0 ? configuration.indexOf('\n', first + 1) : -1;
-        if(first > 0 && second > first + 1 &&
-           validDeviceId(configuration.substring(0, first))){
-            savedDeviceId = configuration.substring(0, first);
-            savedSsid = configuration.substring(first + 1, second);
-            savedPassword = configuration.substring(second + 1);
-        } else {
-            // Firmware upgrades keep the old Wi-Fi but request a Device ID.
-            const String credentials = preferences.getString("credentials", "");
-            const int separator = credentials.indexOf('\n');
-            if(separator > 0){
-                savedSsid = credentials.substring(0, separator);
-                savedPassword = credentials.substring(separator + 1);
+        if(!loadVersionedConfig(preferences)){
+            // Keep the settings saved by firmware versions before runtime MQTT configuration.
+            const String configuration = preferences.getString("config", "");
+            const int first = configuration.indexOf('\n');
+            const int second = first > 0 ? configuration.indexOf('\n', first + 1) : -1;
+            if(first > 0 && second > first + 1 &&
+               validDeviceId(configuration.substring(0, first))){
+                savedDeviceId = configuration.substring(0, first);
+                savedSsid = configuration.substring(first + 1, second);
+                savedPassword = configuration.substring(second + 1);
+            } else {
+                // Firmware upgrades keep the old Wi-Fi but request a Device ID.
+                const String credentials = preferences.getString("credentials", "");
+                const int separator = credentials.indexOf('\n');
+                if(separator > 0){
+                    savedSsid = credentials.substring(0, separator);
+                    savedPassword = credentials.substring(separator + 1);
+                }
             }
         }
         preferences.end();
@@ -106,7 +168,12 @@ void wifi_init(){
 }
 
 bool wifi_isConnected(){
-    return WiFi.status() == WL_CONNECTED;
+    return WiFi.status() == WL_CONNECTED && !pendingCredentials;
+}
+
+void wifi_open_setup(){
+    startPortal();
+    if(portalActive) paused = true;
 }
 
 void wifi_disconnect(){
@@ -123,41 +190,86 @@ void wifi_reconnect(){
     }
 }
 
+static void finishSetup(bool stored, const String& error){
+    if(stored){
+        savedSsid = candidateSsid;
+        savedPassword = candidatePassword;
+        savedDeviceId = candidateDeviceId;
+        savedMqtt = candidateMqtt;
+        ++configurationRevision;
+        Serial.printf("Device ID: %s\n", savedDeviceId.c_str());
+    }
+    candidatePassword = "";
+    candidateMqtt.password = "";
+    pendingCredentials = false;
+    connecting = false;
+    wasConnected = WiFi.status() == WL_CONNECTED;
+    connectedAt = millis();
+    lastAttemptFinished = connectedAt;
+    paused = !stored;
+    message = stored ? "Đã kết nối Wi-Fi và MQTT. Mạng thiết lập sẽ tắt sau 20 giây." : error;
+}
+
+static void testCandidate(unsigned long now){
+    const bool connected = WiFi.status() == WL_CONNECTED;
+    if(now - attemptStarted >= CONNECT_TIMEOUT){
+        finishSetup(false, connected
+            ? "Wi-Fi đã kết nối. Kiểm tra địa chỉ và cổng MQTT rồi thử lại."
+            : "Chưa kết nối được Wi-Fi. Kiểm tra tên mạng và mật khẩu rồi thử lại.");
+        if(!connected) WiFi.disconnect();
+        return;
+    }
+    if(!connected || now - lastMqttProbe < 1500UL) return;
+    lastMqttProbe = now;
+    WiFiClient transport;
+    if(!transport.connect(candidateMqtt.host.c_str(), candidateMqtt.port, 1000)) return;
+    PubSubClient probe(transport);
+    probe.setServer(candidateMqtt.host.c_str(), candidateMqtt.port);
+    probe.setSocketTimeout(1);
+    // Do not disconnect an existing session for this device while checking the new settings.
+    const String clientId = "setup-" + String(static_cast<uint32_t>(ESP.getEfuseMac()), HEX);
+    const String willTopic = "smartgarden/" + candidateDeviceId + "/status";
+    const bool ok = probe.connect(clientId.c_str(),
+        candidateMqtt.username.isEmpty() ? nullptr : candidateMqtt.username.c_str(),
+        candidateMqtt.username.isEmpty() ? nullptr : candidateMqtt.password.c_str(),
+        willTopic.c_str(), 1, true, "{\"online\":false}");
+    if(ok){
+        probe.disconnect();
+        const bool stored = storeCandidate();
+        finishSetup(stored, "Đã kết nối MQTT nhưng chưa lưu được. Vui lòng thử lại.");
+    } else if(probe.state() == MQTT_CONNECT_BAD_CREDENTIALS || probe.state() == MQTT_CONNECT_UNAUTHORIZED){
+        finishSetup(false, "Wi-Fi đã kết nối. Broker từ chối tài khoản MQTT. Kiểm tra Device ID và mật khẩu.");
+    }
+}
+
 void wifi_update(){
     setupServer.handleClient();
     if(portalActive) dns.processNextRequest();
     const unsigned long now = millis();
+    if(digitalRead(0) == LOW){
+        if(setupPressedAt == 0) setupPressedAt = now;
+        if(!setupButtonHandled && !pendingCredentials && now - setupPressedAt >= 2000UL){
+            setupButtonHandled = true;
+            wifi_open_setup();
+        }
+    } else {
+        setupPressedAt = 0;
+        setupButtonHandled = false;
+    }
+    if(pendingCredentials){
+        testCandidate(now);
+        return;
+    }
     if(wifi_isConnected()){
         if(!wasConnected){
             wasConnected = true;
             connecting = false;
             connectedAt = now;
-            bool stored = true;
-            if(pendingCredentials){
-                Preferences preferences;
-                stored = preferences.begin("garden-wifi", false);
-                if(stored){
-                    const String configuration = candidateDeviceId + "\n" +
-                                                 candidateSsid + "\n" + candidatePassword;
-                    stored = preferences.putString("config", configuration) == configuration.length();
-                    preferences.end();
-                }
-                savedSsid = candidateSsid;
-                savedPassword = candidatePassword;
-                savedDeviceId = candidateDeviceId;
-                candidatePassword = "";
-                pendingCredentials = false;
-                Serial.printf("Device ID: %s\n", savedDeviceId.c_str());
-            }
             message = savedDeviceId.isEmpty()
                 ? "Wi-Fi đã kết nối. Nhập Device ID cùng thông tin Wi-Fi để hoàn tất thiết lập. IP thiết bị: "
-                : stored
-                ? "Kết nối thành công! Mạng thiết lập sẽ tắt sau 20 giây. IP thiết bị trong mạng nhà: "
-                : "Đã kết nối nhưng chưa lưu được thông tin. Vui lòng thử lại. IP thiết bị: ";
+                : "Wi-Fi đã kết nối. IP thiết bị trong mạng nhà: ";
             message += WiFi.localIP().toString();
             Serial.println(message);
-            // Leave the portal available if credentials could not be persisted.
-            if(!stored) paused = true;
         }
         if(portalActive && !paused && !savedDeviceId.isEmpty() &&
            now - connectedAt >= PORTAL_CLOSE_DELAY){
@@ -176,8 +288,6 @@ void wifi_update(){
     if(connecting && now - attemptStarted >= CONNECT_TIMEOUT){
         WiFi.disconnect();
         connecting = false;
-        pendingCredentials = false;
-        candidatePassword = "";
         lastAttemptFinished = now;
         message = "Chưa kết nối được. Kiểm tra tên Wi-Fi, mật khẩu và thử lại.";
         startPortal();
@@ -226,6 +336,11 @@ static void showPage(WebServer& server, int statusCode = 200){
     html.replace("%IP%", WiFi.softAPIP().toString());
     html.replace("%DEVICE_ID%", escapeHtml(savedDeviceId));
     html.replace("%SSID%", escapeHtml(savedSsid));
+    html.replace("%MQTT_HOST%", escapeHtml(savedMqtt.host));
+    html.replace("%MQTT_PORT%", String(savedMqtt.port));
+    html.replace("%MQTT_PASSWORD_HINT%", savedMqtt.password.isEmpty()
+        ? "Để trống nếu broker local không yêu cầu tài khoản."
+        : "Để trống để giữ mật khẩu đã lưu khi broker và Device ID giữ nguyên.");
     server.sendHeader("Cache-Control", "no-store");
     server.send(statusCode, "text/html; charset=utf-8", html);
 }
@@ -256,10 +371,30 @@ static void registerSetupRoutes(WebServer& server){
             showPage(server, 400);
             return;
         }
+        String broker = server.arg("mqttHost");
+        broker.trim();
+        const String portText = server.arg("mqttPort");
+        const long port = portText.toInt();
+        const String mqttPassword = server.arg("mqttPassword");
+        bool validBroker = !broker.isEmpty() && broker.length() <= 253;
+        for(size_t i = 0; i < broker.length() && validBroker; ++i){
+            validBroker = isAscii(broker[i]) && (isAlphaNumeric(broker[i]) || broker[i] == '.' || broker[i] == '-');
+        }
+        if(!validBroker || port < 1 || port > 65535 || portText != String(port) || mqttPassword.length() > 128){
+            message = "Kiểm tra tên máy chủ MQTT, cổng và độ dài mật khẩu.";
+            showPage(server, 400);
+            return;
+        }
+        candidateMqtt = {broker, static_cast<uint16_t>(port), mqttPassword.isEmpty() ? String() : deviceId, mqttPassword};
+        if(mqttPassword.isEmpty() && broker == savedMqtt.host && port == savedMqtt.port &&
+           (deviceId == savedDeviceId || (savedDeviceId.isEmpty() && deviceId == savedMqtt.username))){
+            candidateMqtt = savedMqtt;
+        }
         candidateSsid = ssid;
         candidatePassword = password;
         candidateDeviceId = deviceId;
         pendingCredentials = true;
+        lastMqttProbe = millis() - 1500UL;
         paused = false;
         message = "Dang ket noi...";
         server.sendHeader("Location", "/wifi");

@@ -258,7 +258,7 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                 margin-bottom: 7px;
             }
 
-            input {
+            input, textarea {
                 font: inherit;
                 width: 100%;
                 padding: 13px 14px;
@@ -275,7 +275,7 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                 font-size: 14px;
             }
 
-            input:focus {
+            input:focus, textarea:focus {
                 border-color: #4d805a;
                 box-shadow: 0 0 0 3px #4d805a18;
             }
@@ -547,7 +547,7 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                         %TITLE%
                     </h2>
                     <p class="description">
-                        Nhập Device ID và mạng Wi-Fi để thiết lập khu vườn của bạn.
+                        Nhập Wi-Fi và cấu hình MQTT do dashboard cấp cho thiết bị.
                     </p>
                     <div class="status %STATE%" role="status" aria-live="polite">
                         <span class="status-dot">
@@ -558,6 +558,13 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                     </div>
                     <form method="post" action="/wifi/save" id="setup-form">
                         <fieldset %DISABLED%>
+                            <div class="field">
+                                <label for="mqtt-config">Cấu hình sao chép từ dashboard</label>
+                                <textarea id="mqtt-config" rows="2" autocomplete="off" spellcheck="false"
+                                          placeholder="Dán cấu hình rồi bấm Điền"></textarea>
+                                <button id="apply-mqtt-config" type="button">Điền cấu hình</button>
+                                <p id="mqtt-config-result" class="hint" role="status"></p>
+                            </div>
                             <div class="field">
                                 <label for="device-id">
                                     Device ID
@@ -616,6 +623,22 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                                     Để trống nếu mạng không có mật khẩu.
                                 </p>
                             </div>
+                            <div class="field">
+                                <label for="mqtt-host">Máy chủ MQTT</label>
+                                <input id="mqtt-host" name="mqttHost" value="%MQTT_HOST%" maxlength="253"
+                                       autocomplete="off" autocapitalize="none" spellcheck="false" required>
+                            </div>
+                            <div class="field">
+                                <label for="mqtt-port">Cổng MQTT</label>
+                                <input id="mqtt-port" name="mqttPort" value="%MQTT_PORT%" type="number"
+                                       min="1" max="65535" required>
+                            </div>
+                            <div class="field">
+                                <label for="mqtt-password">Mật khẩu MQTT</label>
+                                <input id="mqtt-password" name="mqttPassword" type="password" maxlength="128"
+                                       autocomplete="new-password">
+                                <p class="hint">Username MQTT là Device ID. %MQTT_PASSWORD_HINT%</p>
+                            </div>
                             <button class="submit" type="submit" id="connect">
                                 Kết nối và lưu
                                 <span aria-hidden="true">
@@ -625,7 +648,7 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                         </fieldset>
                     </form>
                     <p class="note">
-                        Device ID và Wi-Fi được lưu trên thiết bị sau khi kết nối thành công, giữ lại khi tắt nguồn.
+                        Wi-Fi, Device ID và MQTT được lưu sau khi kết nối thành công.
                     </p>
                     <div class="address">
                         <span>
@@ -649,6 +672,22 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
         <script>
             const password = document.getElementById('password');
             const toggle = document.getElementById('toggle');
+            const configuration = document.getElementById('mqtt-config');
+            document.getElementById('apply-mqtt-config').addEventListener('click', () => {
+                const fields = {};
+                const labels = /(?:^|\s)(Device ID|Broker|Cổng|Username|Mật khẩu):\s*(\S+)/g;
+                for (const match of configuration.value.matchAll(labels)) fields[match[1]] = match[2];
+                const valid = fields['Device ID'] && fields.Broker && fields['Cổng'] && fields['Mật khẩu']
+                    && fields.Username === fields['Device ID'];
+                document.getElementById('mqtt-config-result').textContent = valid
+                    ? 'Đã điền cấu hình MQTT.' : 'Cấu hình chưa đầy đủ. Sao chép lại từ dashboard.';
+                if (!valid) return;
+                document.getElementById('device-id').value = fields['Device ID'];
+                document.getElementById('mqtt-host').value = fields.Broker;
+                document.getElementById('mqtt-port').value = fields['Cổng'];
+                document.getElementById('mqtt-password').value = fields['Mật khẩu'];
+                configuration.value = '';
+            });
 
             toggle.addEventListener('click', () => {
                 const show = password.type === 'password';

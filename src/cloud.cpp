@@ -1,6 +1,5 @@
 #include "config.h"
 #include "cloud.h"
-#include "secrets.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <PubSubClient.h>
@@ -32,6 +31,9 @@ PubSubClient mqtt(wifiClient);
 static String mqttDeviceId;
 static String mqttTopic;
 static String mqttClientId;
+static String mqttHost;
+static unsigned long mqttConfigurationRevision = ~0UL;
+static unsigned int mqttAuthorizationFailures = 0;
 static String commandTopic;
 static String ackTopic;
 static String statusTopic;
@@ -119,9 +121,15 @@ static void receiveCommand(char* topic, byte* payload, unsigned int length){
 
 static void updateMqttIdentity(){
     const String& deviceId = wifi_device_id();
-    if(mqttDeviceId == deviceId) return;
+    const unsigned long revision = wifi_configuration_revision();
+    if(mqttDeviceId == deviceId && mqttConfigurationRevision == revision) return;
     if(mqtt.connected()) mqtt.publish(statusTopic.c_str(), "{\"online\":false}", true);
     mqtt.disconnect();
+    const auto& settings = wifi_mqtt_settings();
+    mqttHost = settings.host;
+    mqtt.setServer(mqttHost.c_str(), settings.port);
+    mqttConfigurationRevision = revision;
+    mqttAuthorizationFailures = 0;
     mqttDeviceId = deviceId;
     mqttClientId = "sg-" + deviceId;
     mqttTopic = "smartgarden/" + deviceId + "/telemetry";
@@ -152,7 +160,6 @@ void cloud_init(){
         ensureOfflineQueueFile();
     }
 
-    mqtt.setServer(MQTT_SERVER, MQTT_PORT);
     mqtt.setBufferSize(1024);
     mqtt.setSocketTimeout(1);
     mqtt.setCallback(receiveCommand);
@@ -172,15 +179,17 @@ bool mqtt_connect(){
 
     if(mqtt.connected()) return true;
 
+    const auto& settings = wifi_mqtt_settings();
     bool success;
-    if(String(MQTT_USERNAME).isEmpty()){
+    if(settings.username.isEmpty()){
         success = mqtt.connect(mqttClientId.c_str(), statusTopic.c_str(), 1, true, "{\"online\":false}");
     } else {
-        success = mqtt.connect(mqttClientId.c_str(), MQTT_USERNAME, MQTT_PASSWORD,
+        success = mqtt.connect(mqttClientId.c_str(), settings.username.c_str(), settings.password.c_str(),
                                statusTopic.c_str(), 1, true, "{\"online\":false}");
     }
 
     if(success){
+        mqttAuthorizationFailures = 0;
         if(!mqtt.subscribe(commandTopic.c_str(), 1)){
             Serial.println("MQTT command subscription failed; reconnecting.");
             mqtt.publish(statusTopic.c_str(), "{\"online\":false}", true);
@@ -191,6 +200,8 @@ bool mqtt_connect(){
         publishStatus(true);
     } else {
         Serial.printf("MQTT connection failed; state: %d\n", mqtt.state());
+        if((mqtt.state() == MQTT_CONNECT_BAD_CREDENTIALS || mqtt.state() == MQTT_CONNECT_UNAUTHORIZED) &&
+           ++mqttAuthorizationFailures == 3) wifi_open_setup();
     }
     return success;
 }
@@ -370,6 +381,7 @@ void cloud_sync(){
 void cloud_update(){
     updateMqttIdentity();
     if(!wifi_isConnected()) return;
+    if(mqttDeviceId.isEmpty()) return;
     if(!timeStarted){
         configTime(0, 0, "pool.ntp.org", "time.nist.gov");
         timeStarted = true;

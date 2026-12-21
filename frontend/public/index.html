@@ -83,7 +83,7 @@
 
     <div id="page-thiet-bi" class="page" hidden>
       <section class="panel device-add-panel">
-        <div class="section-heading"><p class="eyebrow">KẾT NỐI MỚI</p><h2>Thêm ESP32</h2><p class="hint">Đưa một góc vườn mới lên hệ thống.</p></div>
+        <div class="section-heading"><h2>Thêm ESP32 theo Device ID</h2></div>
         <form id="device-form" class="row" novalidate>
           <label class="field">Mã thiết bị<input id="device-id" placeholder="vuon-01" maxlength="32" autocomplete="off"></label>
           <label class="field">Tên gọi<input id="device-name" placeholder="Chậu ban công" maxlength="100" autocomplete="off"></label>
@@ -91,6 +91,22 @@
         </form>
         <p id="device-message" class="result" role="status"></p>
         <p class="hint">Nhập đúng mã đã đặt trên trang cấu hình Wi-Fi của ESP32 (1–32 ký tự, phân biệt chữ hoa và chữ thường, ví dụ vuon-01). Mỗi ESP32 dùng một mã riêng.</p>
+      </section>
+      <section id="provision-panel" class="panel device-add-panel" hidden>
+        <div class="section-heading"><h2>Cấp tài khoản cho ESP32 mới</h2></div>
+        <form id="provision-form" class="row">
+          <label class="field">Tên thiết bị<input id="provision-name" required maxlength="100" autocomplete="off"></label>
+          <button id="provision-submit" class="primary" type="submit">Tạo thiết bị và cấp MQTT</button>
+        </form>
+        <p id="provision-message" class="result" role="status"></p>
+        <div id="provision-result" hidden>
+          <label class="field">Thông tin để nhập ở trang cài Wi-Fi của ESP32
+            <textarea id="provision-config" rows="5" readonly autocomplete="off" spellcheck="false"></textarea>
+          </label>
+          <p class="hint">Mật khẩu chỉ hiện ở lần cấp này. Broker có thể cần khoảng một phút để nạp tài khoản mới.</p>
+          <button id="provision-copy" type="button">Sao chép cấu hình</button>
+          <button id="provision-close" type="button">Đóng</button>
+        </div>
       </section>
       <section class="panel device-list-panel">
         <div class="head"><div class="section-heading"><p class="eyebrow">BỘ ĐIỀU KHIỂN</p><h2>Thiết bị của bạn</h2></div><span id="device-count" class="soft-label">0 thiết bị</span></div>

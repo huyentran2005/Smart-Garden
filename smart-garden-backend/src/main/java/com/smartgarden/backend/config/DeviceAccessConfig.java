@@ -34,7 +34,8 @@ public class DeviceAccessConfig implements WebMvcConfigurer {
 					throw new ApiException(HttpStatus.UNAUTHORIZED, "AUTHENTICATION_REQUIRED", "Đăng nhập để truy cập thiết bị.");
 				}
 				String pattern = String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
-				if ("/api/devices".equals(pattern) || SCHEDULE_ID_ROUTES.contains(pattern)) {
+				if ("/api/devices".equals(pattern) || "/api/devices/provision".equals(pattern)
+						|| SCHEDULE_ID_ROUTES.contains(pattern)) {
 					return true;
 				}
 				Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);

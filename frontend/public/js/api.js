@@ -37,6 +37,9 @@ export const login = (email, password) => request('POST', '/api/auth/login', { e
 // Thiết bị ESP32 của tài khoản
 export const getDevices = () => get('/api/devices');
 export const addDevice = (deviceId, displayName) => request('POST', '/api/devices', { deviceId, displayName });
+export const getDeviceProvisioning = () => get('/api/devices/provision');
+export const provisionDevice = (displayName) => request('POST', '/api/devices/provision', { displayName });
+export const rotateDevicePassword = (deviceId) => request('POST', `/api/devices/${enc(deviceId)}/mqtt-password`);
 
 // Khu vườn: mỗi khu gắn tối đa một ESP32. GET /api/gardens trả luôn số đo, trạng thái bơm và lượt tưới tiếp theo.
 export const getGardens = () => get('/api/gardens');

@@ -12,7 +12,7 @@
    `WiFi setup: ... http://...`. Địa chỉ được đọc bằng `WiFi.softAPIP()` sau
    khi tạo AP; DNS, chuyển hướng và trang cấu hình cũng dùng giá trị đọc lại
    này. IP mong muốn chỉ được khai báo tại `setupIp` trong `src/wifi_setup.cpp`.
-4. Nhập **Device ID**, tên Wi-Fi **2.4 GHz** và mật khẩu, rồi nhấn **Kết nối và lưu**.
+4. Trên dashboard, có thể cấp tài khoản ở **Thiết bị → Cấp tài khoản cho ESP32 mới**. Sao chép cấu hình, dán vào ô **Cấu hình sao chép từ dashboard** rồi bấm **Điền cấu hình**. Bạn cũng có thể nhập riêng **Device ID**, broker, cổng và mật khẩu MQTT. Nhập tên Wi-Fi **2.4 GHz** và mật khẩu rồi bấm **Kết nối và lưu**.
    Device ID cần 1–32 ký tự, chỉ gồm chữ không dấu `A-Z`, `a-z`, số, `-` hoặc `_`,
    ví dụ `vuon-ban-cong-01`. Mỗi ESP32 phải dùng một ID riêng, trùng với ID
    được dùng trên hệ thống backend. Firmware không kiểm tra ID có trùng với
@@ -21,10 +21,12 @@
    quay lại trang để nhập lại. Nếu điện thoại bị ngắt khi ESP32 đổi kênh,
    kết nối lại mạng `SmartGarden-XX:XX` và mở lại địa chỉ trên.
 5. Khi kết nối thành công, trang hiển thị IP của thiết bị trong mạng nhà.
-   Device ID và Wi-Fi được lưu cùng một giá trị trong NVS sau khi kết nối
-   thành công, giữ lại khi tắt nguồn. Nhập sai Wi-Fi không thay đổi ID đã lưu.
+   Device ID, Wi-Fi và MQTT được lưu cùng một giá trị trong NVS sau khi cả Wi-Fi
+   và MQTT kết nối thành công. Nếu nhập sai Wi-Fi hoặc MQTT, ESP32 giữ cấu hình
+   đã lưu trước đó để có thể khởi động lại với giá trị cũ.
    Mạng cấu hình tự tắt sau 20 giây. Nếu lưu NVS thất bại, trang thông báo lỗi
-   và mạng cấu hình được giữ lại để thử lại.
+   và mạng cấu hình được giữ lại để thử lại. Muốn mở lại trang để đổi Wi-Fi
+   hoặc MQTT, giữ nút **BOOT** khoảng 2 giây khi board đã chạy rồi thả nút.
 
 Những lần bật sau, ESP32 tự kết nối Wi-Fi đã lưu. Nếu không kết nối được trong
 20 giây, thiết bị phát lại mạng cấu hình để đổi thông tin. Khi đang chạy mà mất
@@ -38,18 +40,19 @@ nhập lại mật khẩu Wi-Fi, sau đó lưu. MQTT chỉ kết nối khi đã 
 
 Firmware dùng Device ID làm MQTT client ID `sg-<deviceId>` và gửi cảm biến
 đến `smartgarden/<deviceId>/telemetry`. Ví dụ ID `vuon-ban-cong-01` sẽ gửi đến
-`smartgarden/vuon-ban-cong-01/telemetry`. `MQTT_CLIENT_ID` và `MQTT_TOPIC`
-cũ trong `secrets.h` không còn được dùng. Địa chỉ broker, cổng và tài khoản
-MQTT vẫn lấy từ `secrets.h`.
+`smartgarden/vuon-ban-cong-01/telemetry`. Khi có mật khẩu MQTT nhập trên trang,
+firmware dùng Device ID làm username. Khi đổi Wi-Fi cho cùng Device ID và cùng
+broker, có thể bỏ trống ô MQTT để giữ mật khẩu cũ. Với broker local cho phép
+kết nối ẩn danh, để trống mật khẩu MQTT khi thiết lập broker local lần đầu.
 
 Trang này chỉ cấu hình định danh trên ESP32, không gọi API đăng ký thiết bị.
 Điều khiển bơm dùng MQTT, xem [giao thức MQTT](mqtt-control.md). Các HTTP API
 điều khiển bơm cũ đã bị gỡ bỏ.
 
-Không cần sửa `WIFI_SSID` hay `WIFI_PASSWORD` trong `secrets.h` nữa; cấu hình
-broker MQTT vẫn dùng file này. Trang cấu hình chỉ phục vụ qua mạng Wi-Fi do
-ESP32 phát tại cổng 80. Việc chờ kết nối Wi-Fi không
-dùng vòng lặp chặn cảm biến hay điều khiển tưới.
+Có thể build firmware chung khi chưa có `secrets.h`. Nếu giữ file riêng này khi
+nâng cấp board cũ, các giá trị MQTT trong đó được dùng làm cấu hình ban đầu
+cho tới khi lưu MQTT trong NVS. Trang cấu hình chỉ phục vụ qua mạng Wi-Fi
+setup do ESP32 phát tại cổng 80.
 
 ## Kiểm tra trên thiết bị
 

@@ -1,7 +1,9 @@
 # Giao thức MQTT của firmware Smart Garden
 
 Nhập Device ID trong trang thiết lập Wi-Fi. Mỗi ESP32 phải dùng một ID riêng.
-Địa chỉ broker, cổng và tài khoản lấy từ `include/secrets.h`. MQTT client ID
+Địa chỉ broker, cổng và tài khoản được cấu hình qua [trang cài Wi-Fi](wifi-setup.md).
+Nếu có `include/secrets.h`, firmware dùng file này cho cấu hình ban đầu trước khi
+lưu MQTT vào NVS. MQTT client ID
 là `sg-<deviceId>`. Việc nhận lệnh không phụ thuộc DHT11, BH1750 hoặc OLED
 có khởi tạo thành công hay không.
 

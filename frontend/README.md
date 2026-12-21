@@ -17,7 +17,7 @@ Mọi số liệu là giả lập (`mock.js`, `mock-scope.js`) và mất khi t�
 
 1. Chạy PostgreSQL, HiveMQ và backend theo `smart-garden-backend/README.md`. Nên đặt `SMART_GARDEN_JWT_SECRET` (base64, ít nhất 32 byte) trong `.env` của backend, nếu không mỗi lần backend khởi động lại token cũ mất hiệu lực và web đưa bạn về trang đăng nhập.
 2. Trong thư mục `frontend`, chạy `npm start`.
-3. Mở http://localhost:5173, đăng ký, thêm ESP32 (đúng mã đã cài trên board), tạo khu rồi gán ESP32.
+3. Mở http://localhost:5173, đăng ký, thêm ESP32 (đúng mã đã cài trên board), tạo khu rồi gán ESP32. Với bản deploy có bật cấp MQTT, mục **Cấp tài khoản cho ESP32 mới** tạo ID và cấu hình MQTT để dán vào trang cài Wi-Fi của board.
 
 Web chỉ gọi backend (mặc định `http://localhost:8081`, đổi bằng `.env`). Token đăng nhập (JWT, sống 1 giờ) lưu trong trình duyệt và được máy chủ web chuyển nguyên cho backend.
 Hết hạn thì web tự về trang đăng nhập.

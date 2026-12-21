@@ -9,3 +9,4 @@ env.sh
 /DEPLOY_PROGRESS.md
 /.env.prod
 /deploy/hivemq/credentials.xml
+/deploy/mqtt-config/
