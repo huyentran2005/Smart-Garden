@@ -251,6 +251,24 @@ dialog::backdrop { background: #0b3a2a66; }
 #device-form .field { gap: 7px; font-size: 12px; }
 #device-add { margin-top: 2px; }
 .device-add-panel > .hint { font-size: 11px; line-height: 1.9; padding-top: 15px; border-top: 1px solid var(--line); }
+.mqtt-config {
+  display: grid; gap: 16px; min-width: 0; padding: clamp(14px, 3vw, 20px);
+  border: 1px solid #d9e8da; border-radius: 16px; background: #f4f8f1;
+}
+.mqtt-config-heading h3 { margin: 0 0 3px; font-size: 1.05rem; line-height: 1.35; }
+.mqtt-config-heading p, .mqtt-config-note { color: #53685f; font-size: .8125rem; }
+.mqtt-config-details { display: grid; gap: 8px; margin: 0; }
+.mqtt-config-details > div { min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.mqtt-config-details dt, .mqtt-config-password > label { color: #53685f; font-size: .75rem; font-weight: 650; }
+.mqtt-config-details dd { margin: 1px 0 0; }
+.mqtt-config-details code, .mqtt-config-password input, .mqtt-config textarea { font: .8125rem/1.6 ui-monospace, monospace; }
+.mqtt-config-details code { overflow-wrap: anywhere; }
+.mqtt-config-password { display: grid; gap: 5px; }
+.mqtt-config-password input { background: var(--surface); }
+.mqtt-config-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mqtt-config-actions .primary { flex: 1 1 auto; }
+.mqtt-config textarea { resize: vertical; width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface); }
+.mqtt-config .result { font-size: .8125rem; }
 .device-list-panel { min-height: 250px; }
 .list li.device-card { border: 1px solid var(--line); border-radius: 13px; padding: 18px; gap: 14px; align-items: center; }
 .device-chip { width: 46px; height: 49px; flex-shrink: 0; display: grid; place-content: center; text-align: center; border: 1px solid #d6e5d5; border-radius: 11px; background: #eff5ec; color: var(--leaf); font-size: 12px; font-weight: 700; line-height: 1.15; }

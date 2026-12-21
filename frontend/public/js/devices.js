@@ -56,26 +56,45 @@ function initProvisioning() {
   const form = $('provision-form');
   const button = $('provision-submit');
   const configuration = $('provision-config');
+  const fallback = $('provision-copy-fallback');
+  const password = $('provision-password');
+  const copyStatus = $('provision-copy-status');
   const result = $('provision-result');
   const message = $('provision-message');
+  let copyText = '';
+
   api.getDeviceProvisioning().then((response) => {
     provisioningEnabled = response.ok && response.body?.enabled === true;
     panel.hidden = !provisioningEnabled;
     refreshDevices();
   });
   $('provision-close').addEventListener('click', () => {
+    copyText = '';
     configuration.value = '';
+    password.value = '';
+    fallback.hidden = true;
+    copyStatus.textContent = '';
     result.hidden = true;
     button.disabled = false;
     message.textContent = '';
+    button.focus();
   });
   $('provision-copy').addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(configuration.value);
-      message.textContent = 'Đã sao chép cấu hình.';
+      await navigator.clipboard.writeText(copyText);
+      if (result.hidden) return;
+      fallback.hidden = true;
+      configuration.value = '';
+      copyStatus.dataset.level = 'good';
+      copyStatus.textContent = 'Đã sao chép cấu hình.';
     } catch {
+      if (result.hidden) return;
+      configuration.value = copyText;
+      fallback.hidden = false;
+      configuration.focus();
       configuration.select();
-      message.textContent = 'Nhấn Ctrl+C hoặc dùng chức năng sao chép của thiết bị.';
+      delete copyStatus.dataset.level;
+      copyStatus.textContent = 'Dùng chức năng sao chép của thiết bị để sao chép phần đã chọn.';
     }
   });
   async function issue(request, progress) {
@@ -89,14 +108,17 @@ function initProvisioning() {
       return;
     }
     const { deviceId, mqttHost, mqttPort, mqttUsername, mqttPassword } = response.body;
-    configuration.value = [
+    copyText = [
       `Device ID: ${deviceId}`, `Broker: ${mqttHost}`, `Cổng: ${mqttPort}`,
       `Username: ${mqttUsername}`, `Mật khẩu: ${mqttPassword}`,
     ].join('\n');
+    setText('provision-device-id', deviceId);
+    setText('provision-endpoint', `${mqttHost}:${mqttPort}`);
+    password.value = mqttPassword;
     result.hidden = false;
     form.reset();
-    message.textContent = 'Sao chép cấu hình trước khi đóng.';
-    panel.scrollIntoView({ block: 'nearest' });
+    message.textContent = '';
+    $('provision-title').focus();
     await garden.refreshGarden();
   }
   changePassword = (id) => {

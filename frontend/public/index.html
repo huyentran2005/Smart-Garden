@@ -99,14 +99,35 @@
           <button id="provision-submit" class="primary" type="submit">Tạo thiết bị và cấp MQTT</button>
         </form>
         <p id="provision-message" class="result" role="status"></p>
-        <div id="provision-result" hidden>
-          <label class="field">Thông tin để nhập ở trang cài Wi-Fi của ESP32
+        <section id="provision-result" class="mqtt-config" aria-labelledby="provision-title" hidden>
+          <div class="mqtt-config-heading">
+            <h3 id="provision-title" tabindex="-1">Cấu hình MQTT của ESP32</h3>
+            <p>Sao chép và dán vào trang cài Wi-Fi của board.</p>
+          </div>
+          <dl class="mqtt-config-details">
+            <div>
+              <dt>Device ID và username MQTT</dt>
+              <dd><code id="provision-device-id"></code></dd>
+            </div>
+            <div>
+              <dt>Máy chủ và cổng</dt>
+              <dd><code id="provision-endpoint"></code></dd>
+            </div>
+          </dl>
+          <div class="mqtt-config-password">
+            <label for="provision-password">Mật khẩu MQTT</label>
+            <input id="provision-password" type="text" readonly autocomplete="off" spellcheck="false">
+          </div>
+          <p class="mqtt-config-note">Lưu mật khẩu trước khi đóng. HiveMQ có thể cần khoảng một phút để nạp tài khoản mới.</p>
+          <div class="mqtt-config-actions">
+            <button id="provision-copy" class="primary" type="button">Sao chép cấu hình</button>
+            <button id="provision-close" type="button">Đóng</button>
+          </div>
+          <p id="provision-copy-status" class="result" data-level="good" role="status"></p>
+          <label id="provision-copy-fallback" class="field" hidden>Cấu hình để sao chép thủ công
             <textarea id="provision-config" rows="5" readonly autocomplete="off" spellcheck="false"></textarea>
           </label>
-          <p class="hint">Mật khẩu chỉ hiện ở lần cấp này. Broker có thể cần khoảng một phút để nạp tài khoản mới.</p>
-          <button id="provision-copy" type="button">Sao chép cấu hình</button>
-          <button id="provision-close" type="button">Đóng</button>
-        </div>
+        </section>
       </section>
       <section class="panel device-list-panel">
         <div class="head"><div class="section-heading"><p class="eyebrow">BỘ ĐIỀU KHIỂN</p><h2>Thiết bị của bạn</h2></div><span id="device-count" class="soft-label">0 thiết bị</span></div>

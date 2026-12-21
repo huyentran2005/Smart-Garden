@@ -635,8 +635,8 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                             </div>
                             <div class="field">
                                 <label for="mqtt-password">Mật khẩu MQTT</label>
-                                <input id="mqtt-password" name="mqttPassword" type="password" maxlength="128"
-                                       autocomplete="new-password">
+                                <input id="mqtt-password" name="mqttPassword" type="text" maxlength="128"
+                                       autocomplete="off" autocapitalize="none" spellcheck="false">
                                 <p class="hint">Username MQTT là Device ID. %MQTT_PASSWORD_HINT%</p>
                             </div>
                             <button class="submit" type="submit" id="connect">
