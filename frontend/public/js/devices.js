@@ -66,6 +66,7 @@ function initProvisioning() {
   api.getDeviceProvisioning().then((response) => {
     provisioningEnabled = response.ok && response.body?.enabled === true;
     panel.hidden = !provisioningEnabled;
+    $('device-register-panel').hidden = provisioningEnabled;
     refreshDevices();
   });
   $('provision-close').addEventListener('click', () => {

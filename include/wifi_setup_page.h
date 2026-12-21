@@ -311,6 +311,37 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                 margin: 7px 0 0;
             }
 
+            .apply-config {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 10px;
+                width: 100%;
+                min-height: 44px;
+                margin-top: 6px;
+                padding: 9px 14px;
+                border: 1px solid #cbded0;
+                border-radius: 11px;
+                background: #edf5ee;
+                color: #245c42;
+                font: 650 13px/1.4 system-ui, sans-serif;
+                cursor: pointer;
+                transition: background .15s;
+            }
+
+            .apply-config:hover, .apply-config:active {
+                background: #e1efe3;
+            }
+
+            .apply-config:disabled {
+                opacity: .55;
+                cursor: default;
+            }
+
+            #mqtt-config-result:empty { display: none; }
+            #mqtt-config-result[data-level="success"] { color: #24634a; }
+            #mqtt-config-result[data-level="error"] { color: #98512e; }
+
             .submit {
                 width: 100%;
                 display: flex;
@@ -562,7 +593,10 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
                                 <label for="mqtt-config">Cấu hình sao chép từ dashboard</label>
                                 <textarea id="mqtt-config" rows="2" autocomplete="off" spellcheck="false"
                                           placeholder="Dán cấu hình rồi bấm Điền"></textarea>
-                                <button id="apply-mqtt-config" type="button">Điền cấu hình</button>
+                                <button id="apply-mqtt-config" class="apply-config" type="button">
+                                    <span aria-hidden="true">↓</span>
+                                    Điền cấu hình
+                                </button>
                                 <p id="mqtt-config-result" class="hint" role="status"></p>
                             </div>
                             <div class="field">
@@ -673,13 +707,15 @@ static const char WIFI_SETUP_PAGE[] PROGMEM = R"HTML(
             const password = document.getElementById('password');
             const toggle = document.getElementById('toggle');
             const configuration = document.getElementById('mqtt-config');
+            const configurationResult = document.getElementById('mqtt-config-result');
             document.getElementById('apply-mqtt-config').addEventListener('click', () => {
                 const fields = {};
                 const labels = /(?:^|\s)(Device ID|Broker|Cổng|Username|Mật khẩu):\s*(\S+)/g;
                 for (const match of configuration.value.matchAll(labels)) fields[match[1]] = match[2];
                 const valid = fields['Device ID'] && fields.Broker && fields['Cổng'] && fields['Mật khẩu']
                     && fields.Username === fields['Device ID'];
-                document.getElementById('mqtt-config-result').textContent = valid
+                configurationResult.dataset.level = valid ? 'success' : 'error';
+                configurationResult.textContent = valid
                     ? 'Đã điền cấu hình MQTT.' : 'Cấu hình chưa đầy đủ. Sao chép lại từ dashboard.';
                 if (!valid) return;
                 document.getElementById('device-id').value = fields['Device ID'];
