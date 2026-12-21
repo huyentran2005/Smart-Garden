@@ -1,0 +1,97 @@
+name: smartgarden-prod
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PROD_DB_NAME:?Set PROD_DB_NAME in .env.prod}
+      POSTGRES_USER: ${PROD_DB_USER:?Set PROD_DB_USER in .env.prod}
+      POSTGRES_PASSWORD: ${PROD_DB_PASSWORD:?Set PROD_DB_PASSWORD in .env.prod}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  db-migrate:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${PROD_DB_NAME:?}
+      PGUSER: ${PROD_DB_USER:?}
+      PGPASSWORD: ${PROD_DB_PASSWORD:?}
+    entrypoint: ["psql", "-X", "-w", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/bootstrap.sql"]
+    volumes:
+      - ./db/bootstrap.sql:/migrations/bootstrap.sql:ro
+      - ./db/init:/migrations/base:ro
+      - ./smart-garden-backend/src/main/resources/db:/migrations/backend:ro
+
+  hivemq:
+    build: ./deploy/hivemq
+    restart: unless-stopped
+    ports:
+      - "${MQTT_BIND:-127.0.0.1}:${MQTT_PUBLIC_PORT:-18883}:1883"
+    volumes:
+      - mqttdata:/opt/hivemq/data
+      - type: bind
+        source: ${MQTT_CREDENTIALS_FILE:-./deploy/hivemq/credentials.xml}
+        target: /opt/hivemq/extensions/hivemq-file-rbac-extension/conf/credentials.xml
+        read_only: true
+        bind:
+          create_host_path: false
+
+  backend:
+    build: ./smart-garden-backend
+    restart: unless-stopped
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+      hivemq:
+        condition: service_started
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${PROD_DB_NAME:?}?currentSchema=smartgarden_mqtt
+      SPRING_DATASOURCE_USERNAME: ${PROD_DB_USER:?}
+      SPRING_DATASOURCE_PASSWORD: ${PROD_DB_PASSWORD:?}
+      SMART_GARDEN_JWT_SECRET: ${PROD_JWT_SECRET:?Set PROD_JWT_SECRET in .env.prod}
+      SMART_GARDEN_DEFAULT_DEVICE_ID: ""
+      MQTT_HOST: hivemq
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ${PROD_MQTT_USERNAME:?Set PROD_MQTT_USERNAME in .env.prod}
+      MQTT_PASSWORD: ${PROD_MQTT_PASSWORD:?Set PROD_MQTT_PASSWORD in .env.prod}
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      HOST: 0.0.0.0
+      BACKEND_URL: http://backend:8081
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_HTTP_PORT:-8180}:80"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+
+volumes:
+  pgdata:
+  mqttdata:
+  caddydata:
+  caddyconfig:

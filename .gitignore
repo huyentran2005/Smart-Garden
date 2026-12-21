@@ -6,3 +6,6 @@
 /include/secrets.h
 env.sh
 /.env
+/DEPLOY_PROGRESS.md
+/.env.prod
+/deploy/hivemq/credentials.xml

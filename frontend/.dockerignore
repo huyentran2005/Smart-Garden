@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!package.json
+!server.js
+!mock.js
+!mock-scope.js
+!public/
+!public/**
