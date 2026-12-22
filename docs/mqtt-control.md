@@ -138,7 +138,7 @@ Build: `pio run`.
 Test logic trên máy tính (PowerShell, cần g++ và thư viện đã được PlatformIO tải):
 
 ```powershell
-g++ -std=c++17 -Wall -Wextra -Werror -Itest/native/support -Iinclude -I.pio/libdeps/esp32doit-devkit-v1/ArduinoJson/src src/pump_control.cpp src/irrigation/irrigation_rules.cpp src/mqtt_command.cpp src/command_history.cpp test/native/test_mqtt_pump.cpp -o .pio/mqtt-pump-tests.exe
+g++ -std=c++17 -Wall -Wextra -Werror -Itest/native/support -Iinclude -Iaiot/rulebase/include -I.pio/libdeps/esp32doit-devkit-v1/ArduinoJson/src src/pump_control.cpp src/mqtt_command.cpp src/command_history.cpp aiot/rulebase/src/irrigation_rules.cpp test/native/test_mqtt_pump.cpp -o .pio/mqtt-pump-tests.exe
 & .pio/mqtt-pump-tests.exe
 ```
 

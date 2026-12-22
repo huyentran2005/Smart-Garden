@@ -1,7 +1,7 @@
 // Host-side unit tests for the irrigation rule base.
 //
 // These tests do not need the ESP32 or PlatformIO. From the repo root, run:
-//   g++ -std=c++17 -Iinclude test/host/test_irrigation_rules.cpp src/irrigation/irrigation_rules.cpp -o test_irrigation_rules
+//   g++ -std=c++17 -Iinclude -Iaiot/rulebase/include aiot/rulebase/test/test_irrigation_rules.cpp aiot/rulebase/src/irrigation_rules.cpp -o test_irrigation_rules
 //   ./test_irrigation_rules
 //
 // Expected values assume the default constants in include/config.h

@@ -4,7 +4,7 @@
 // Rule base for automatic watering of the tomato pot.
 //
 // This module is pure logic: it does not touch pins, timers or Arduino APIs,
-// so it can be unit tested on the host (see test/host). pump_control.cpp
+// so it can be unit tested on the host (see aiot/rulebase/test). pump_control.cpp
 // applies these rules and is the only owner of pump commands and pulses.
 //
 // The full rule table is documented in docs/irrigation-rules.md.

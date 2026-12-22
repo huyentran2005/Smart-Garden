@@ -1,6 +1,6 @@
 # Rulebase tưới tự động cho chậu cà chua
 
-Code: `include/irrigation_rules.h`, `src/irrigation/irrigation_rules.cpp`, điều khiển bơm trong `src/pump_control.cpp`.
+Code: `aiot/rulebase/include/irrigation_rules.h`, `aiot/rulebase/src/irrigation_rules.cpp`, điều khiển bơm trong `src/pump_control.cpp`.
 `src/main.cpp` chuyển mẫu thời tiết và thời gian UTC vào bộ điều khiển. Điều khiển từ backend dùng MQTT theo [giao thức hiện tại](mqtt-control.md), không dùng HTTP trực tiếp tới ESP32.
 Mọi ngưỡng nằm trong `include/config.h`.
 
@@ -85,7 +85,7 @@ Kiểm tra ống nước và vị trí cảm biến đất, rồi gọi `POST /a
 Từ thư mục gốc repo:
 
 ```bash
-g++ -std=c++17 -Iinclude test/host/test_irrigation_rules.cpp src/irrigation/irrigation_rules.cpp -o test_irrigation_rules
+g++ -std=c++17 -Iinclude -Iaiot/rulebase/include aiot/rulebase/test/test_irrigation_rules.cpp aiot/rulebase/src/irrigation_rules.cpp -o test_irrigation_rules
 ./test_irrigation_rules
 ```
 
