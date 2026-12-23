@@ -35,7 +35,7 @@
 #define PUMP_ON_SOIL_PERCENT 30.0f
 #define PUMP_OFF_SOIL_PERCENT 45.0f
 #define PUMP_MAX_RUN_TIME 900000UL  // 15 phút, mức trần an toàn; phải khớp PUMP_MAX_RUN_SECONDS của backend
-#define PUMP_COOLDOWN_TIME 60000UL
+#define PUMP_COOLDOWN_TIME 20000UL
 #define PUMP_CONTROL_INTERVAL 1000UL
 
 // Rulebase tưới tự động (xem docs/irrigation-rules.md)
@@ -66,7 +66,7 @@
 #define IRRIGATION_PULSE_MAX_ML 150.0f           // mỗi xung bơm tối đa
 #define IRRIGATION_MIN_PULSE_ML 10.0f            // xung nhỏ hơn thì bỏ qua
 #define IRRIGATION_SOAK_TIME 60000UL             // chờ ngấm giữa 2 xung
-#define IRRIGATION_SESSION_INTERVAL 1200000UL    // 20 phút giữa 2 lần tưới
+#define IRRIGATION_SESSION_INTERVAL 0UL          // không chờ giữa 2 phiên tưới
 #define IRRIGATION_NO_RESPONSE_ML 300.0f         // đã tưới từng này mà...
 #define IRRIGATION_NO_RESPONSE_DELTA 3.0f        // ...ẩm đất tăng ít hơn thì báo lỗi
 

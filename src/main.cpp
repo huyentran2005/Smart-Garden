@@ -38,7 +38,8 @@ void loop() {
         float temperature = NAN;
         float airHumidity = NAN;
         const bool dhtReady = dht_read(temperature, airHumidity);
-        const float soilMoisture = soil_read_percent();
+        const int soilRaw = soil_read_raw();
+        const float soilMoisture = soil_percent_from_raw(soilRaw);
         const float light = lightReady ? bh1750_read() : -1.0f;
 
         pump_control_sample(dhtReady ? temperature : NAN,
@@ -48,8 +49,10 @@ void loop() {
         const bool waterAvailable = isWaterAvailable();
 
         Serial.printf(
-            "Status - Soil: %.1f%%, water: %s, pump: %s.\n",
+            "Status - Soil: %.1f%%, raw: %d, soilValid: %s, water: %s, pump: %s.\n",
             soilMoisture,
+            soilRaw,
+            soil_raw_is_valid(soilRaw) ? "true" : "false",
             waterAvailable ? "available" : "empty",
             pumpRunning ? "on" : "off"
         );
