@@ -26,9 +26,10 @@ import java.util.UUID;
 @Component
 public class DeviceMqttGateway {
 	private static final Logger log = LoggerFactory.getLogger(DeviceMqttGateway.class);
-	private static final Set<String> MODES = Set.of("automatic", "manual_on", "manual_off");
+	private static final Set<String> MODES = Set.of("automatic", "automatic_locked", "manual_on", "manual_off");
 	private static final Set<String> STOP_REASONS = Set.of("BOOT", "NONE", "MANUAL_OFF",
-			"WATER_EMPTY", "MAX_RUN_TIME", "DURATION_REACHED", "SOIL_TARGET_REACHED");
+			"WATER_EMPTY", "MAX_RUN_TIME", "DURATION_REACHED", "SOIL_TARGET_REACHED",
+			"SOIL_NO_RESPONSE", "SOIL_SENSOR_FAULT", "DEVICE_ERROR");
 	private final ObjectMapper json = new ObjectMapper();
 	private final Clock clock;
 	private final ApplicationEventPublisher events;

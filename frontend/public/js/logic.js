@@ -14,6 +14,9 @@ export const STATUS_NAMES = { RUNNING: 'Đang tưới', FINISHED: 'Hoàn thành'
 export const STOP_NAMES = {
   DURATION_REACHED: 'Đủ thời lượng', MANUAL_STOP: 'Bấm tắt', WATER_EMPTY: 'Hết nước',
   MAX_RUN_TIME: 'Chạm giới hạn thời gian', SOIL_TARGET_REACHED: 'Đất đã đủ ẩm', DEVICE_RESTARTED: 'ESP32 khởi động lại',
+  SOIL_NO_RESPONSE: 'Độ ẩm đất không tăng đủ sau khi tưới',
+  SOIL_SENSOR_FAULT: 'Lỗi cảm biến độ ẩm đất',
+  DEVICE_ERROR: 'Không khởi động được bơm',
   DEVICE_STOPPED: 'ESP32 tự dừng', DEVICE_UNREACHABLE: 'Mất kết nối ESP32',
 };
 
@@ -251,10 +254,15 @@ export function validateDevice({ id, name }, existing = []) {
 }
 
 // ---- Bơm theo từng khu và tổng quan nhiều khu ----
-export const PUMP_MODE_NAMES = { automatic: 'Tự động', manual_on: 'Đang bật tay', manual_off: 'Đã tắt tay' };
+export const PUMP_MODE_NAMES = {
+  automatic: 'Tự động', automatic_locked: 'Đã khóa tưới tự động', manual_on: 'Đang bật tay', manual_off: 'Đã tắt tay',
+};
 export const DEVICE_STOP_NAMES = {
   BOOT: 'Vừa khởi động', NONE: 'Đang chạy', MANUAL_OFF: 'Đã tắt tay', WATER_EMPTY: 'Dừng vì hết nước',
   DURATION_REACHED: 'Đủ thời gian đã chọn', MAX_RUN_TIME: 'Dừng vì đạt 15 phút', SOIL_TARGET_REACHED: 'Dừng vì đất đã đủ ẩm',
+  SOIL_NO_RESPONSE: STOP_NAMES.SOIL_NO_RESPONSE,
+  SOIL_SENSOR_FAULT: STOP_NAMES.SOIL_SENSOR_FAULT,
+  DEVICE_ERROR: STOP_NAMES.DEVICE_ERROR,
 };
 // Mã kết quả ESP32 gửi lại sau mỗi lệnh (docs/mqtt-control.md).
 export const ACK_TEXT = {

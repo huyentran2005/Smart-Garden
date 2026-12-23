@@ -339,6 +339,9 @@ public class PumpControlServiceImpl implements PumpControlService {
 			case "WATER_EMPTY" -> StopReason.WATER_EMPTY;
 			case "MAX_RUN_TIME" -> StopReason.MAX_RUN_TIME;
 			case "SOIL_TARGET_REACHED" -> StopReason.SOIL_TARGET_REACHED;
+			case "SOIL_NO_RESPONSE" -> StopReason.SOIL_NO_RESPONSE;
+			case "SOIL_SENSOR_FAULT" -> StopReason.SOIL_SENSOR_FAULT;
+			case "DEVICE_ERROR" -> StopReason.DEVICE_ERROR;
 			case "BOOT" -> StopReason.DEVICE_RESTARTED;
 			default -> StopReason.DEVICE_STOPPED;
 		};

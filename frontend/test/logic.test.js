@@ -4,6 +4,7 @@ import {
   normalizeReading, soilState, errorText,
   toSegments, formatDuration, gardenDate, unseenNotifications, notificationKey, pushState,
   PLANTS, plantAdvice, soilColor, normalizeDevices, normalizeGardens, validateZone, zoneState, summarizeGarden, buildZoneAlerts, zonePumpControls, pumpRemaining, normalizePump, ackText, ACK_TEXT, validateAccount, validateDevice, commandOutcome, sessionFromAuth, sessionValid, describeNext,
+  DEVICE_STOP_NAMES, PUMP_MODE_NAMES, STOP_NAMES,
 } from '../public/js/logic.js';
 
 test('đọc số đo, trường thiếu thành null', () => {
@@ -206,6 +207,25 @@ test('heartbeat cũ làm trạng thái bơm hết hạn dù WebSocket vừa gử
   assert.equal(expired.controlOnline, false);
   assert.equal(expired.running, false);
   assert.equal(expired.key, 'offline');
+});
+
+test('khóa tưới tự động giữ trạng thái kết nối và có nhãn lý do dừng', () => {
+  const pump = normalizePump({
+    deviceReachable: true,
+    pumpRunning: false,
+    waterAvailable: true,
+    mode: 'automatic_locked',
+    stopReason: 'SOIL_NO_RESPONSE',
+    lastStatusReceivedAt: new Date(NOW).toISOString(),
+  }, NOW);
+  const state = zoneState(zone('1', 'A'), { reading: reading(), pump }, NOW);
+  assert.equal(state.controlOnline, true);
+  assert.equal(zonePumpControls(state).auto, true);
+  assert.equal(PUMP_MODE_NAMES[pump.mode], 'Đã khóa tưới tự động');
+  for (const reason of ['SOIL_NO_RESPONSE', 'SOIL_SENSOR_FAULT', 'DEVICE_ERROR']) {
+    assert.ok(STOP_NAMES[reason]);
+    assert.equal(DEVICE_STOP_NAMES[reason], STOP_NAMES[reason]);
+  }
 });
 
 test('khu chưa gán ESP32 được tính và cảnh báo riêng', () => {
