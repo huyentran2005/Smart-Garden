@@ -5,9 +5,11 @@ import com.smartgarden.backend.entity.Notification;
 import com.smartgarden.backend.entity.NotificationType;
 import com.smartgarden.backend.exception.ApiException;
 import com.smartgarden.backend.repository.NotificationRepository;
+import com.smartgarden.backend.realtime.DashboardUpdate;
 import com.smartgarden.backend.service.NotificationService;
 import com.smartgarden.backend.service.DeviceRegistry;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,19 +24,24 @@ public class NotificationServiceImpl implements NotificationService {
 	private final NotificationRepository notificationRepository;
 	private final Clock clock;
 	private final DeviceRegistry registry;
+	private final ApplicationEventPublisher events;
 
-	public NotificationServiceImpl(NotificationRepository notificationRepository, Clock clock, DeviceRegistry registry) {
+	public NotificationServiceImpl(NotificationRepository notificationRepository, Clock clock, DeviceRegistry registry,
+			ApplicationEventPublisher events) {
 		this.notificationRepository = notificationRepository;
 		this.clock = clock;
 		this.registry = registry;
+		this.events = events;
 	}
 
 	@Override
+	@Transactional
 	public void notifyWaterEmpty(String deviceId) {
 		create(deviceId, NotificationType.WATER_EMPTY, WATER_EMPTY_MESSAGE);
 	}
 
 	@Override
+	@Transactional
 	public void notifyDeviceError(String deviceId, String message) {
 		create(deviceId, NotificationType.DEVICE_ERROR, message);
 	}
@@ -52,16 +59,23 @@ public class NotificationServiceImpl implements NotificationService {
 	@Override
 	@Transactional
 	public NotificationResponse markRead(String deviceId, Long id) {
-		Notification notification = notificationRepository.findByIdAndDeviceId(id, registry.scope(deviceId))
+		String target = registry.scope(deviceId);
+		Notification notification = notificationRepository.findByIdAndDeviceId(id, target)
 				.orElseThrow(() -> new ApiException(
 						HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND", "Không tìm thấy thông báo"));
 		notification.markRead(clock.instant());
-		return toResponse(notificationRepository.save(notification));
+		NotificationResponse saved = toResponse(notificationRepository.save(notification));
+		events.publishEvent(DashboardUpdate.notifications(target));
+		return saved;
 	}
 
 	@Override
+	@Transactional
 	public int markAllRead(String deviceId) {
-		return notificationRepository.markAllRead(registry.scope(deviceId), clock.instant());
+		String target = registry.scope(deviceId);
+		int updated = notificationRepository.markAllRead(target, clock.instant());
+		if (updated > 0) events.publishEvent(DashboardUpdate.notifications(target));
+		return updated;
 	}
 
 	private void create(String deviceId, NotificationType type, String message) {
@@ -69,6 +83,7 @@ public class NotificationServiceImpl implements NotificationService {
 			return;
 		}
 		notificationRepository.save(new Notification(deviceId, type, message, clock.instant()));
+		events.publishEvent(DashboardUpdate.notifications(deviceId));
 	}
 
 	private NotificationResponse toResponse(Notification n) {

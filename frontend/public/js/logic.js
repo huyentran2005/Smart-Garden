@@ -300,6 +300,7 @@ export function normalizePump(raw, now = Date.now()) {
     remaining: isNumber(raw.remainingSeconds) ? Math.max(0, raw.remainingSeconds) : (isNumber(raw.activeRun?.remainingSeconds) ? raw.activeRun.remainingSeconds : null),
     source: typeof raw.activeRun?.source === 'string' ? raw.activeRun.source : null,
     at: now,
+    statusAt: Date.parse(raw.lastStatusReceivedAt) || now,
   };
 }
 
@@ -307,8 +308,9 @@ export function normalizePump(raw, now = Date.now()) {
 export function zoneState(zone, entry, now = Date.now()) {
   const reading = entry?.reading ?? null;
   const pump = entry?.pump ?? null;
-  const online = !!zone.deviceId && !!reading && now - reading.time < STALE_AFTER_MS && pump?.online !== false;
-  const controlOnline = !!zone.deviceId && pump?.online === true && now - pump.at < 45_000;
+  const controlOnline = !!zone.deviceId && pump?.online === true && now - (pump.statusAt ?? pump.at) < 45_000;
+  const online = !!zone.deviceId && !!reading && now - reading.time < STALE_AFTER_MS
+    && pump?.online !== false && (pump?.online !== true || controlOnline);
   const advice = plantAdvice(zone.plant, reading?.soil);
   const running = (controlOnline || online) && (pump?.running ?? (reading?.pumpStatus === 1 ? true : null)) === true;
   const water = !(controlOnline || online) ? null : (pump?.water ?? (reading?.waterStatus === 1 ? true : reading?.waterStatus === 0 ? false : null));

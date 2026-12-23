@@ -53,6 +53,7 @@ async function act(send, success) {
   const response = await send(id);
   say(response.ok ? success : errorText(response), response.ok ? 'good' : 'critical');
   await refreshSchedules();
+  if (response.ok) await garden.refreshGarden();
   return response.ok;
 }
 
