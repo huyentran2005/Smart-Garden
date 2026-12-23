@@ -4,6 +4,7 @@
 #include <cstring>
 
 static bool validId(const char* id){
+    // Kiểm tra độ dài và các ký tự cho phép trong mã lệnh.
     if(id == nullptr || std::strlen(id) == 0 || std::strlen(id) > 64) return false;
     for(const char* p = id; *p; ++p){
         if(!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
@@ -14,6 +15,7 @@ static bool validId(const char* id){
 
 // Strict UTC format; independent of the host's timezone and daylight saving.
 static int64_t parseUtc(const char* value){
+    // Kiểm tra chuỗi UTC rồi đổi sang giây Unix; trả về -1 nếu sai định dạng hoặc giá trị.
     if(value == nullptr || std::strlen(value) != 20) return -1;
     int numbers[6] = {};
     const int starts[] = {0, 5, 8, 11, 14, 17};
@@ -40,6 +42,7 @@ static int64_t parseUtc(const char* value){
 }
 
 ParsedMqttCommand parse_mqtt_command(const char* payload, size_t length, int64_t now){
+    // Đọc JSON và kiểm tra mã lệnh, hành động, thời lượng cùng hạn sử dụng.
     ParsedMqttCommand result;
     if(length == 0 || length > 512) return result;
     StaticJsonDocument<1024> json;

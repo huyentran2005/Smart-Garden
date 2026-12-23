@@ -10,6 +10,7 @@ static Preferences preferences;
 static bool ready = false;
 
 void command_history_init(){
+    // Mở NVS và nạp lịch sử lệnh để nhận biết lệnh trùng sau khi khởi động lại.
     ready = preferences.begin("garden-commands", false);
     if(!ready) return;
     if(preferences.isKey("records") && preferences.getBytesLength("records") == sizeof(records)){
@@ -25,6 +26,7 @@ void command_history_init(){
 }
 
 const CommandRecord* command_history_find(const char* deviceId, const char* commandId){
+    // Tìm theo mã thiết bị và mã lệnh; trả về nullptr nếu chưa có trong lịch sử.
     for(const auto& record : records){
         if(std::strcmp(record.deviceId, deviceId) == 0 &&
            std::strcmp(record.commandId, commandId) == 0) return &record;
@@ -33,6 +35,7 @@ const CommandRecord* command_history_find(const char* deviceId, const char* comm
 }
 
 bool command_history_reserve(const char* deviceId, const char* commandId){
+    // Lưu dấu nhận lệnh vào flash trước khi điều khiển relay để tránh thực hiện lại.
     if(!ready) return false;
     const CommandRecord previous = records[nextRecord];
     auto& record = records[nextRecord];
@@ -52,6 +55,7 @@ bool command_history_reserve(const char* deviceId, const char* commandId){
 }
 
 void command_history_complete(const char* deviceId, const char* commandId, const PumpResult& result){
+    // Cập nhật và lưu kết quả của lệnh đã được ghi nhận trước đó.
     for(auto& record : records){
         if(std::strcmp(record.deviceId, deviceId) != 0 ||
            std::strcmp(record.commandId, commandId) != 0) continue;

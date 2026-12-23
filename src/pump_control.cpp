@@ -35,10 +35,12 @@ static int64_t usageDay = -1;
 static unsigned long usageWindowStartedAt = 0;
 
 static bool cooldownFinished(){
+    // Kiểm tra bơm chưa từng dừng hoặc đã nghỉ đủ thời gian cấu hình.
     return !hasStopped || millis() - stoppedAt >= PUMP_COOLDOWN_TIME;
 }
 
 static bool start(unsigned long duration){
+    // Bật bơm, ghi mốc bắt đầu và giới hạn thời lượng của lượt chạy.
     turnOnPump();
     if(!isPumpRunning()) return false;
     startedAt = millis();
@@ -48,6 +50,7 @@ static bool start(unsigned long duration){
 }
 
 static void stop(const char* reason){
+    // Dừng bơm, cộng lượng nước ước tính đã dùng và ghi lý do dừng.
     if(isPumpRunning()){
         turnOffPump();
         stoppedAt = millis();
@@ -60,6 +63,7 @@ static void stop(const char* reason){
 }
 
 static void endSession(const char* reason){
+    // Dừng bơm và kết thúc toàn bộ phiên tưới nếu phiên đang hoạt động.
     stop(reason);
     if(session.active){
         session.active = false;
@@ -69,6 +73,7 @@ static void endSession(const char* reason){
 }
 
 void pump_control_init(){
+    // Khởi tạo bơm, đặt chế độ tự động và xóa trạng thái phiên tưới trong RAM.
     initWaterPump();
     mode = ControlMode::Automatic;
     startedAt = stoppedAt = lastAutomaticCheck = 0;
@@ -88,6 +93,7 @@ void pump_control_init(){
 
 void pump_control_sample(float sampledTemperature, float sampledHumidity,
                          float sampledLight, int64_t utcSeconds){
+    // Nhận mẫu môi trường, xác định ngày đêm và đặt lại lượng nước đã dùng khi sang ngày mới.
     temperature = sampledTemperature;
     airHumidity = sampledHumidity;
     light = sampledLight;
@@ -103,6 +109,7 @@ void pump_control_sample(float sampledTemperature, float sampledHumidity,
 }
 
 PumpResult pump_control_command(const PumpRequest& request){
+    // Xử lý lệnh bật tay, tắt tay hoặc tự động và trả kết quả chấp nhận hay từ chối.
     if(request.command == PumpCommand::TurnOff){
         mode = ControlMode::ManualOff;
         endSession("MANUAL_OFF");
@@ -133,6 +140,7 @@ PumpResult pump_control_command(const PumpRequest& request){
 }
 
 void pump_control_update(){
+    // Kiểm tra điều kiện dừng và điều phối rulebase, xung bơm cùng thời gian chờ.
     if(usageDay == -1 && millis() - usageWindowStartedAt >= 86400000UL){
         waterUsedTodayMl = 0;
         usageWindowStartedAt = millis();
@@ -202,6 +210,7 @@ void pump_control_update(){
 }
 
 PumpState pump_control_state(){
+    // Tổng hợp trạng thái bơm, nước, chế độ, lý do dừng và số giây chạy còn lại.
     const bool running = isPumpRunning();
     const unsigned long elapsed = millis() - startedAt;
     return {
