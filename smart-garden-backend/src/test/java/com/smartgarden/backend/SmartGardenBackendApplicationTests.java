@@ -1,5 +1,7 @@
 package com.smartgarden.backend;
 
+import com.smartgarden.backend.entity.SensorReading;
+import com.smartgarden.backend.repository.SensorReadingRepository;
 import com.smartgarden.backend.service.WateringScheduleService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -65,6 +67,9 @@ class SmartGardenBackendApplicationTests {
 	@Autowired
 	WateringScheduleService schedules;
 
+	@Autowired
+	SensorReadingRepository sensorReadings;
+
 	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 
 	@DynamicPropertySource
@@ -89,12 +94,27 @@ class SmartGardenBackendApplicationTests {
 		properties.add("spring.datasource.password", () -> DB_PASSWORD);
 		properties.add("app.default-device-id", () -> A);
 		properties.add("app.timezone", () -> "Asia/Ho_Chi_Minh");
+		properties.add("sensor-reading.retention-cron", () -> "-");
 		properties.add("mqtt.host", () -> MQTT_HOST);
 		properties.add("mqtt.port", () -> MQTT_PORT);
 		properties.add("mqtt.username", () -> MQTT_USER);
 		properties.add("mqtt.password", () -> MQTT_PASSWORD);
 		properties.add("mqtt.client-id", () -> "sg-api-test-" + SUFFIX);
 		properties.add("mqtt.topic", () -> "smartgarden/+/telemetry");
+	}
+
+	@Test
+	void deletesOnlySensorReadingsOlderThanTheCutoff() {
+		Instant cutoff = Instant.parse("2025-01-01T00:00:00Z");
+		var older = sensorReadings.save(new SensorReading(null, cutoff.minusSeconds(1), 25.0, null, null, null, null, null));
+		var atCutoff = sensorReadings.save(new SensorReading(null, cutoff, 25.0, null, null, null, null, null));
+		var newer = sensorReadings.save(new SensorReading(null, cutoff.plusSeconds(1), 25.0, null, null, null, null, null));
+
+		sensorReadings.deleteRecordedBefore(cutoff);
+
+		assertFalse(sensorReadings.existsById(older.getEntryId()));
+		assertTrue(sensorReadings.existsById(atCutoff.getEntryId()));
+		assertTrue(sensorReadings.existsById(newer.getEntryId()));
 	}
 
 	@Test

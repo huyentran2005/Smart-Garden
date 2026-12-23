@@ -52,6 +52,9 @@ watering:
   scheduler-interval-ms: ${WATERING_SCHEDULER_INTERVAL_MS:10000}
   misfire-grace-seconds: ${WATERING_MISFIRE_GRACE_SECONDS:120}
 
+sensor-reading:
+  retention-cron: "${SENSOR_READING_RETENTION_CRON:0 0 3 * * *}"
+
 statistics:
   max-range-days: ${STATISTICS_MAX_RANGE_DAYS:31}
   auto-hourly-max-days: 3
