@@ -8,6 +8,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.TransformerFactory;
@@ -17,12 +19,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.UUID;
 
 @Service
 public class DeviceProvisioning {
+	private static final int PASSWORD_HASH_ITERATIONS = 220_000;
+	private static final int PASSWORD_HASH_BITS = 512;
+	private static final int PASSWORD_SALT_BYTES = 32;
+
 	private final DeviceRegistry registry;
 	private final TransactionTemplate transactions;
 	private final Path credentials;
@@ -93,6 +100,24 @@ public class DeviceProvisioning {
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(secret);
 	}
 
+	private String hashPassword(String password) throws GeneralSecurityException {
+		byte[] salt = new byte[PASSWORD_SALT_BYTES];
+		random.nextBytes(salt);
+		return formatPasswordHash(password, salt, PASSWORD_HASH_ITERATIONS);
+	}
+
+	// HiveMQ File RBAC expects Base64(salt):iterations:Base64(PBKDF2-HMAC-SHA512).
+	static String formatPasswordHash(String password, byte[] salt, int iterations) throws GeneralSecurityException {
+		var spec = new PBEKeySpec(password.toCharArray(), salt, iterations, PASSWORD_HASH_BITS);
+		try {
+			var encoder = Base64.getEncoder();
+			byte[] hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA512").generateSecret(spec).getEncoded();
+			return encoder.encodeToString(salt) + ":" + iterations + ":" + encoder.encodeToString(hash);
+		} finally {
+			spec.clearPassword();
+		}
+	}
+
 	private void updateAccount(String username, String password, boolean replace) {
 		try {
 			var factory = DocumentBuilderFactory.newInstance();
@@ -110,7 +135,7 @@ public class DeviceProvisioning {
 				if (username.equals(names.item(i).getTextContent())) {
 					Element user = (Element) names.item(i).getParentNode();
 					if (replace && "device".equals(user.getElementsByTagName("id").item(0).getTextContent())) {
-						user.getElementsByTagName("password").item(0).setTextContent(password);
+						user.getElementsByTagName("password").item(0).setTextContent(hashPassword(password));
 						write(document);
 						return;
 					}
@@ -128,7 +153,7 @@ public class DeviceProvisioning {
 				Element user = document.createElement("user");
 				users.appendChild(user);
 				appendText(document, user, "name", username);
-				appendText(document, user, "password", password);
+				appendText(document, user, "password", hashPassword(password));
 				Element roles = document.createElement("roles");
 				user.appendChild(roles);
 				appendText(document, roles, "id", "device");

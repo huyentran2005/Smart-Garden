@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <extension-configuration>
     <credentials-reload-interval>60</credentials-reload-interval>
-    <password-type>PLAIN</password-type>
+    <password-type>HASHED</password-type>
 </extension-configuration>
