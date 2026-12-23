@@ -21,6 +21,5 @@ float soil_read_percent(){
 }
 
 bool soil_raw_is_valid(int raw){
-    return raw >= SOIL_WET_VALUE - SOIL_RAW_MARGIN &&
-           raw <= SOIL_DRY_VALUE + SOIL_RAW_MARGIN;
+    return raw >= SOIL_RAW_MIN && raw <= SOIL_RAW_MAX;
 }
