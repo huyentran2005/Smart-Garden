@@ -27,6 +27,8 @@ import org.eclipse.paho.client.mqttv3.MqttException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
+import org.springframework.context.ApplicationEventPublisher;
+import com.smartgarden.backend.realtime.DashboardUpdate;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -61,9 +63,11 @@ public class PumpControlServiceImpl implements PumpControlService {
 	private final TransactionTemplate transactions;
 	private final Clock clock;
 
+	private final ApplicationEventPublisher events;
+
 	public PumpControlServiceImpl(DeviceRegistry registry, DeviceRepository devices, DeviceCommandRepository commands,
 			WateringLogRepository runs, NotificationService notifications, DeviceMqttGateway mqtt,
-			PumpProperties properties, TransactionTemplate transactions, Clock clock) {
+			PumpProperties properties, TransactionTemplate transactions, Clock clock, ApplicationEventPublisher events) {
 		this.registry = registry;
 		this.devices = devices;
 		this.commands = commands;
@@ -73,6 +77,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 		this.properties = properties;
 		this.transactions = transactions;
 		this.clock = clock;
+		this.events = events;
 	}
 
 	@Override
@@ -114,6 +119,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 		}
 		try {
 			queue(device.get(), Action.ON, schedule.getDurationSeconds(), WateringSource.SCHEDULE, schedule.getId());
+			events.publishEvent(DashboardUpdate.garden(id));
 		} catch (ApiException e) {
 			recordScheduleSkipped(schedule, e.getMessage());
 		}
@@ -124,6 +130,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 	public void recordScheduleSkipped(WateringSchedule schedule, String reason) {
 		runs.save(WateringLog.rejected(schedule.getDeviceId(), null, WateringSource.SCHEDULE, schedule.getId(),
 				schedule.getDurationSeconds(), clock.instant(), WateringStatus.SKIPPED, reason));
+		events.publishEvent(DashboardUpdate.garden(schedule.getDeviceId()));
 	}
 
 	private DeviceCommand queue(Device device, Action action, Integer duration, WateringSource source, Long scheduleId) {
@@ -213,7 +220,10 @@ public class PumpControlServiceImpl implements PumpControlService {
 		devices.lockById(ack.deviceId()).ifPresent(device ->
 				commands.findByDeviceIdAndCommandId(ack.deviceId(), ack.commandId())
 						.filter(command -> command.getFirstSentAt() != null && command.getAcknowledgedAt() == null)
-						.ifPresent(command -> applyAck(command, ack)));
+						.ifPresent(command -> {
+							applyAck(command, ack);
+							events.publishEvent(DashboardUpdate.garden(ack.deviceId()));
+						}));
 	}
 
 	private void applyAck(DeviceCommand command, Ack ack) {
@@ -260,6 +270,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 			Boolean previousWater = device.getWater();
 			device.observe(status.session(), status.receivedAt(), status.online(), status.pump(), status.water(),
 					status.mode(), status.stopReason(), status.remainingSeconds());
+			events.publishEvent(DashboardUpdate.garden(status.deviceId()));
 			if (!status.online()) return;
 			if (Boolean.FALSE.equals(status.water()) && (!wasFresh || !Boolean.FALSE.equals(previousWater))) {
 				notifications.notifyWaterEmpty(status.deviceId());
@@ -296,6 +307,7 @@ public class PumpControlServiceImpl implements PumpControlService {
 						.ifPresent(current -> {
 							current.markUnconfirmedEnd(StopReason.DEVICE_UNREACHABLE, now, "No stop status received from ESP32");
 							notifications.notifyDeviceError(run.getDeviceId(), "No stop status received from ESP32");
+							events.publishEvent(DashboardUpdate.garden(run.getDeviceId()));
 						});
 			});
 		}

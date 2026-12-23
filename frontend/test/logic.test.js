@@ -195,6 +195,19 @@ test('mã kết quả của ESP32 có lời giải thích tiếng Việt', () =>
   assert.equal(normalizePump({ remainingSeconds: -5 }).remaining, 0);
 });
 
+test('heartbeat cũ làm trạng thái bơm hết hạn dù WebSocket vừa gửi snapshot', () => {
+  const z = zone('1', 'A');
+  const pump = normalizePump({
+    deviceReachable: true, pumpRunning: true, lastStatusReceivedAt: new Date(NOW - 44_000).toISOString(),
+  }, NOW);
+  const entry = { reading: reading(), pump };
+  assert.equal(zoneState(z, entry, NOW).controlOnline, true);
+  const expired = zoneState(z, entry, NOW + 1000);
+  assert.equal(expired.controlOnline, false);
+  assert.equal(expired.running, false);
+  assert.equal(expired.key, 'offline');
+});
+
 test('khu chưa gán ESP32 được tính và cảnh báo riêng', () => {
   const zones = [zone('1', null)];
   assert.equal(zoneState(zones[0], undefined, NOW).key, 'nodevice');

@@ -10,6 +10,8 @@ let selectedId = null;
 let loadError = '';
 let loaded = false;
 let round = 0;
+let liveVersion = 0;
+const liveGardens = new Map();
 const listeners = new Set();
 const pending = new Map(); // khu -> lệnh đang chờ; lệnh tắt có thể thay thế lệnh khác
 const emit = () => listeners.forEach((fn) => fn());
@@ -27,6 +29,26 @@ export const selected = () => selectedId;
 export const select = (id) => { selectedId = id; };
 export function subscribe(fn) { listeners.add(fn); }
 
+export function applyLiveGarden(raw) {
+  const [update] = normalizeGardens([raw], getPlants());
+  if (!update?.deviceId || !update.snapshot) return;
+  liveGardens.set(update.id, { version: ++liveVersion, update });
+  const zone = zones.find((item) => item.id === update.id && item.deviceId === update.deviceId);
+  if (!zone) return;
+  zone.snapshot = update.snapshot;
+  updateEntry(zone);
+  emit();
+}
+
+function updateEntry(zone) {
+  const { reading, pump } = zone.snapshot;
+  entries.set(zone.deviceId, {
+    reading,
+    pump,
+    message: reading ? '' : 'ESP32 chưa gửi số đo nào cho khu này.',
+  });
+}
+
 // Khu đang chọn, nếu chưa chọn hoặc khu đã biến mất thì lấy khu đầu tiên thỏa điều kiện.
 export function pickZone(needDevice = false) {
   const ok = (z) => !needDevice || z.deviceId;
@@ -35,22 +57,27 @@ export function pickZone(needDevice = false) {
 
 export async function refreshGarden() {
   const current = ++round;
+  const version = liveVersion;
   const [gardens, owned] = await Promise.all([api.getGardens(), api.getDevices()]);
   if (current !== round) return; // có lượt làm mới mới hơn
   if (!gardens.ok || !Array.isArray(gardens.body)) {
     loadError = errorText(gardens);
     emit();
-    return;
+    return false;
   }
   loadError = '';
   loaded = true;
   zones = normalizeGardens(gardens.body, getPlants());
   if (owned.ok) devices = normalizeDevices(owned.body);
-  entries = new Map(zones.filter((z) => z.snapshot).map((z) => [z.deviceId, {
-    reading: z.snapshot.reading,
-    pump: z.snapshot.pump,
-    message: z.snapshot.reading ? '' : 'ESP32 chưa gửi số đo nào cho khu này.',
-  }]));
+  entries = new Map();
+  for (const zone of zones) {
+    const live = liveGardens.get(zone.id);
+    if (live?.version > version && live.update.deviceId === zone.deviceId) zone.snapshot = live.update.snapshot;
+    if (zone.snapshot) updateEntry(zone);
+  }
+  for (const id of liveGardens.keys()) {
+    if (!zones.some((zone) => zone.id === id)) liveGardens.delete(id);
+  }
   if (!zones.some((z) => z.id === selectedId)) selectedId = zones[0]?.id ?? null;
   emit();
 }

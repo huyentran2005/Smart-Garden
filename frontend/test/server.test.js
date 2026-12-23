@@ -60,6 +60,53 @@ test('báo lỗi khi backend không chạy', async (t) => {
   assert.equal((await response.json()).code, 'BACKEND_UNREACHABLE');
 });
 
+test('WebSocket chỉ chuyển tiếp dashboard cùng origin và giữ lại frame đầu', { timeout: 5000 }, async (t) => {
+  const upstream = http.createServer();
+  const payload = '{"type":"ready"}';
+  upstream.on('upgrade', (req, socket) => {
+    t.after(() => socket.destroy());
+    assert.equal(req.url, '/ws/dashboard?ticket=test');
+    socket.write(Buffer.concat([
+      Buffer.from('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'),
+      Buffer.from([0x81, payload.length]),
+      Buffer.from(payload),
+    ]));
+  });
+  const app = createApp({ backendUrl: await listen(upstream) });
+  const base = await listen(app);
+  t.after(() => { app.close(); upstream.close(); });
+
+  function handshake(origin) {
+    return new Promise((resolve, reject) => {
+      const request = http.get(base + '/ws/dashboard?ticket=test', {
+        headers: { Origin: origin, Connection: 'Upgrade', Upgrade: 'websocket' },
+      });
+      request.on('error', reject);
+      request.on('response', (response) => {
+        response.resume();
+        resolve({ status: response.statusCode });
+      });
+      request.on('upgrade', (response, socket, head) => {
+        t.after(() => socket.destroy());
+        let frame = head;
+        function finish() {
+          if (frame.length < payload.length + 2) return;
+          socket.pause();
+          resolve({ status: response.statusCode, payload: frame.subarray(2).toString() });
+        }
+        socket.on('data', (chunk) => {
+          frame = Buffer.concat([frame, chunk]);
+          finish();
+        });
+        finish();
+      });
+    });
+  }
+
+  assert.deepEqual(await handshake('http://other.example'), { status: 403 });
+  assert.deepEqual(await handshake(base), { status: 101, payload });
+});
+
 test('giả lập: cần đăng nhập, khu chỉ điều khiển được khi đã gán ESP32, lệnh đi qua các trạng thái', () => {
   let time = Date.parse('2026-11-28T05:00:00Z');
   const mock = createMock(() => time);

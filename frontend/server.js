@@ -1,4 +1,5 @@
 import http from 'node:http';
+import https from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -18,6 +19,7 @@ const SCHEDULES = '/api/gardens/{gardenId}/schedules';
 export const ROUTES = [
   'POST /api/auth/register',
   'POST /api/auth/login',
+  'POST /api/realtime/ticket',
   'GET /api/devices',
   'POST /api/devices',
   'GET /api/devices/provision',
@@ -119,7 +121,7 @@ async function forward(res, method, url, body, timeout, authorization) {
 export function createApp({ backendUrl, demo = false, timeout = 30_000 }) {
   const mock = demo ? createMock() : null;
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://local');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -131,6 +133,7 @@ export function createApp({ backendUrl, demo = false, timeout = 30_000 }) {
       const body = await readBody(req);
       if (body === null) return sendJson(res, 413, { detail: 'Dữ liệu gửi lên quá lớn.' });
       if (mock) {
+        if (route === 'POST /api/realtime/ticket') return res.writeHead(204).end();
         let json = null;
         try { json = body.length ? JSON.parse(body) : null; } catch { return sendJson(res, 400, {}); }
         const reply = mock.handle(req.method, url, json, req.headers.authorization ?? '');
@@ -156,6 +159,46 @@ export function createApp({ backendUrl, demo = false, timeout = 30_000 }) {
       sendJson(res, 404, { error: 'not found' });
     }
   });
+  server.on('upgrade', (req, socket, head) => {
+    const reject = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    const url = new URL(req.url, 'http://local');
+    if (mock || url.pathname !== '/ws/dashboard') return reject('404 Not Found');
+    if (req.headers.origin !== `http://${req.headers.host}` && req.headers.origin !== `https://${req.headers.host}`) {
+      return reject('403 Forbidden');
+    }
+    const target = new URL(url.pathname + url.search, backendUrl);
+    const upstream = (target.protocol === 'https:' ? https : http).request(target, {
+      headers: {
+        Host: req.headers.host,
+        Origin: `${target.protocol}//${req.headers.host}`,
+        Connection: 'Upgrade',
+        Upgrade: 'websocket',
+        'Sec-WebSocket-Key': req.headers['sec-websocket-key'] ?? '',
+        'Sec-WebSocket-Version': req.headers['sec-websocket-version'] ?? '',
+      },
+    });
+    socket.on('error', () => upstream.destroy());
+    socket.on('close', () => upstream.destroy());
+    upstream.setTimeout(timeout, () => upstream.destroy());
+    upstream.on('error', () => reject('502 Bad Gateway'));
+    upstream.on('response', (response) => {
+      response.resume();
+      reject(response.statusCode === 401 ? '401 Unauthorized' : '502 Bad Gateway');
+    });
+    upstream.on('upgrade', (response, backend, first) => {
+      backend.setTimeout(0);
+      backend.on('error', () => socket.destroy());
+      backend.on('close', () => socket.destroy());
+      socket.on('close', () => backend.destroy());
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\n${response.rawHeaders.flatMap((value, i) =>
+        i % 2 === 0 ? [`${value}: ${response.rawHeaders[i + 1]}\r\n`] : []).join('')}\r\n`);
+      if (first.length) socket.write(first);
+      if (head.length) backend.write(head);
+      backend.pipe(socket).pipe(backend);
+    });
+    upstream.end();
+  });
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

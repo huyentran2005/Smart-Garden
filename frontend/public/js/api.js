@@ -2,6 +2,7 @@ import { token, clearSession } from './accounts.js';
 
 let expired = () => {};
 export const onExpired = (fn) => { expired = fn; };
+export const expireSession = () => { clearSession(); expired(); };
 
 async function request(method, path, body, { auth = true } = {}) {
   try {
@@ -19,7 +20,7 @@ async function request(method, path, body, { auth = true } = {}) {
     });
     const data = await response.json().catch(() => null);
     // Token hết hạn hoặc bị đổi (backend khởi động lại mà không đặt SMART_GARDEN_JWT_SECRET).
-    if (response.status === 401 && bearer) { clearSession(); expired(); }
+    if (response.status === 401 && bearer) expireSession();
     return { ok: response.ok, status: response.status, body: data };
   } catch {
     return { ok: false, status: 0, body: null };
@@ -33,6 +34,7 @@ const enc = encodeURIComponent;
 // Tài khoản
 export const register = (email, password) => request('POST', '/api/auth/register', { email, password }, { auth: false });
 export const login = (email, password) => request('POST', '/api/auth/login', { email, password }, { auth: false });
+export const realtimeTicket = () => request('POST', '/api/realtime/ticket');
 
 // Thiết bị ESP32 của tài khoản
 export const getDevices = () => get('/api/devices');
