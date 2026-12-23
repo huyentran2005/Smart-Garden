@@ -1,6 +1,7 @@
 // Chuyển trang và lên lịch cập nhật dữ liệu.
 import { initOverview } from './overview.js';
-import { refreshGarden } from './garden.js';
+import { applyLiveGarden, refreshGarden } from './garden.js';
+import { connectDashboard } from './realtime.js';
 import { initSchedules, refreshSchedules } from './schedules.js';
 import { initStats, refreshStats } from './stats.js';
 import { initZones, showZones } from './zones.js';
@@ -9,7 +10,7 @@ import { currentUser } from './accounts.js';
 import { onExpired } from './api.js';
 import { initDevices, refreshDevices } from './devices.js';
 import { refreshWeather } from './weather.js';
-import { initNotifications, refreshNotifications, refreshUnread } from './notifications.js';
+import { applyLiveNotifications, initNotifications, refreshNotifications, syncNotifications } from './notifications.js';
 
 const PAGES = {
   'tong-quan': null,
@@ -30,18 +31,6 @@ function showPage() {
     else link.removeAttribute('aria-current');
   }
   PAGES[name]?.();
-}
-
-// Chờ xong lượt trước mới hẹn lượt sau, tránh dồn yêu cầu.
-function poll(task, interval, whenHidden = false) {
-  const run = async () => {
-    try {
-      if (whenHidden || !document.hidden) await task();
-    } finally {
-      setTimeout(run, typeof interval === 'function' ? interval() : interval);
-    }
-  };
-  run();
 }
 
 const user = currentUser();
@@ -79,8 +68,13 @@ if (!user) {
   addEventListener('hashchange', showPage);
   showPage();
 
-  poll(refreshGarden, () => current() === 'khu-vuon' ? 2000 : 10_000);
-  poll(refreshWeather, 10 * 60_000);
-  // Vẫn hỏi thông báo khi tab bị ẩn để còn đẩy lên máy.
-  poll(() => (current() === 'thong-bao' && !document.hidden ? refreshNotifications() : refreshUnread()), 15_000, true);
+  if (current() !== 'thoi-tiet') refreshWeather();
+  refreshGarden();
+  connectDashboard(async () => {
+    if (await refreshGarden() === false) return false;
+    await syncNotifications();
+  }, (message) => {
+    if (message.type === 'garden') applyLiveGarden(message.garden);
+    if (message.type === 'notifications') applyLiveNotifications(message);
+  });
 }

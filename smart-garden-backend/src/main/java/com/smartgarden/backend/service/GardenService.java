@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class GardenService {
@@ -74,6 +75,14 @@ public class GardenService {
 	@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 	public GardenResponse get(Long ownerId, Long gardenId) {
 		return snapshot(requireGarden(ownerId, gardenId));
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<GardenResponse> forDevice(Long ownerId, String deviceId) {
+		return assignments.findByDeviceIdAndEndedAtIsNull(deviceId)
+				.flatMap(assignment -> gardens.findByIdAndOwnerId(assignment.getGardenId(), ownerId))
+				.map(this::snapshot)
+				.filter(garden -> deviceId.equals(garden.deviceId()));
 	}
 
 	@Transactional
