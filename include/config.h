@@ -50,7 +50,8 @@
 #define SOIL_DRY_PERCENT 45.0f        // dưới ngưỡng: khô, tưới mức B
 #define SOIL_TARGET_PERCENT 65.0f     // từ ngưỡng: đủ ẩm, dừng tưới
 #define SOIL_WET_PERCENT 75.0f        // từ ngưỡng: quá ướt
-#define SOIL_RAW_MARGIN 300           // raw ngoài [WET - margin, DRY + margin] là cảm biến lỗi
+#define SOIL_RAW_MIN 0               // giới hạn raw hợp lệ
+#define SOIL_RAW_MAX 4095
 
 // Lượng nước cơ bản mỗi lần tưới (ml, chậu 10 L).
 #define IRRIGATION_BASE_LIGHT_ML 150.0f      // mức A: hơi khô, trời nóng hoặc nắng

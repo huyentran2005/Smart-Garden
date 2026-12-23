@@ -9,6 +9,7 @@ static Adafruit_SH1106G display(
 );
 
 bool oled_init(){
+    // Khởi tạo OLED qua I2C, xóa bộ đệm và đặt màu hiển thị chữ.
     if(!display.begin(OLED_ADDRESS, true)){
         Serial.println("[OLED] Initialization failed!");
         return false;
@@ -21,14 +22,17 @@ bool oled_init(){
 }
 
 void oled_show(){
+    // Gửi nội dung bộ đệm hình ảnh ra màn hình OLED.
     display.display();
 }
 
 void oled_clear(){
+    // Xóa bộ đệm; cần gọi hàm hiển thị để cập nhật màn hình thực tế.
     display.clearDisplay();
 }
 
 void print_info(float soiMoisture, float temp, float air, float light){
+    // Vẽ các số đo cảm biến vào bộ đệm rồi cập nhật màn hình OLED.
     display.clearDisplay();
     display.setTextSize(1);
     display.setTextColor(SH110X_WHITE);

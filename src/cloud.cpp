@@ -15,6 +15,7 @@ static unsigned long lastRetry = 0;
 static unsigned long lastQueueCheck = 0;
 
 static bool ensureOfflineQueueFile(){
+    // Bảo đảm tệp hàng đợi ngoại tuyến tồn tại trước khi sử dụng.
     if(!fsReady) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "a");
@@ -43,6 +44,7 @@ static unsigned long lastStatusSent = 0;
 static bool timeStarted = false;
 
 static String statusJson(){
+    // Đóng gói trạng thái bơm, phao, chế độ và lý do dừng thành JSON.
     const PumpState state = pump_control_state();
     StaticJsonDocument<384> json;
     json["online"] = true;
@@ -58,6 +60,7 @@ static String statusJson(){
 }
 
 static void publishStatus(bool force = false){
+    // Gửi trạng thái khi thay đổi hoặc đến kỳ nhắc lại; force cho phép yêu cầu gửi ngay.
     if(!cloud_isConnected()) return;
     if(!force && millis() - lastStatusAttempt < 250UL) return;
     lastStatusAttempt = millis();
@@ -70,6 +73,7 @@ static void publishStatus(bool force = false){
 }
 
 static void publishAck(const std::string& id, const PumpResult& result, bool duplicate = false){
+    // Gửi xác nhận kết quả xử lý lệnh cùng trạng thái phần cứng hiện tại.
     StaticJsonDocument<512> json;
     json["deviceId"] = mqttDeviceId;
     if(id.empty()) json["commandId"] = nullptr;
@@ -90,6 +94,7 @@ static void publishAck(const std::string& id, const PumpResult& result, bool dup
 }
 
 static void receiveCommand(char* topic, byte* payload, unsigned int length){
+    // Nhận và kiểm tra lệnh MQTT, chống lặp lệnh, xử lý rồi gửi xác nhận và trạng thái.
     if(commandTopic != topic) return;
     const auto command = parse_mqtt_command(reinterpret_cast<const char*>(payload), length, time(nullptr));
     if(!command.commandId.empty()){
@@ -120,6 +125,7 @@ static void receiveCommand(char* topic, byte* payload, unsigned int length){
 }
 
 static void updateMqttIdentity(){
+    // Cập nhật kết nối và topic MQTT khi mã thiết bị hoặc cấu hình broker thay đổi.
     const String& deviceId = wifi_device_id();
     const unsigned long revision = wifi_configuration_revision();
     if(mqttDeviceId == deviceId && mqttConfigurationRevision == revision) return;
@@ -141,6 +147,7 @@ static void updateMqttIdentity(){
 }
 
 void cloud_init(){
+    // Khởi tạo hệ thống tệp, hàng đợi ngoại tuyến, MQTT và lịch sử lệnh.
     fsReady = LittleFS.begin(false);
 
     if(!fsReady){
@@ -168,12 +175,14 @@ void cloud_init(){
 }
 
 bool cloud_isConnected(){
+    // Kiểm tra Wi-Fi, mã thiết bị và kết nối MQTT có sẵn sàng truyền dữ liệu hay không.
     return wifi_isConnected() && !wifi_device_id().isEmpty() &&
            mqttDeviceId == wifi_device_id() && mqtt.connected();
 }
 
 // Kết nối đến MQTT broker
 bool mqtt_connect(){
+    // Kết nối broker, đăng ký topic lệnh và gửi trạng thái khi kết nối thành công.
     if(!wifi_isConnected() || wifi_device_id().isEmpty()) return false;
     updateMqttIdentity();
 
@@ -207,6 +216,7 @@ bool mqtt_connect(){
 }
 
 bool mqtt_send(const SensorData& data){
+    // Gửi số đo khi MQTT sẵn sàng và đã đủ khoảng thời gian giữa hai lần gửi.
     if(!cloud_isConnected()) return false;
     if(lastSend != 0 && millis() - lastSend < SEND_INTERVAL){
         return false;
@@ -235,6 +245,7 @@ bool mqtt_send(const SensorData& data){
 }
 
 bool cloud_save_offline(const SensorData& data){
+    // Ghi mẫu cảm biến vào hàng đợi trên flash khi chưa gửi được lên broker.
     if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "a");
@@ -260,6 +271,7 @@ bool cloud_save_offline(const SensorData& data){
 }
 
 bool cloud_has_pending(){
+    // Kiểm tra hàng đợi ngoại tuyến có dữ liệu đang chờ gửi hay không.
     if(!ensureOfflineQueueFile()) return false;
 
     File file = LittleFS.open(OFFLINE_FILE, "r");
@@ -271,6 +283,7 @@ bool cloud_has_pending(){
 }
 
 void cloud_clear_offline(){
+    // Xóa dữ liệu ngoại tuyến và tạo lại tệp hàng đợi rỗng.
     if(fsReady){
         LittleFS.remove(OFFLINE_FILE);
         ensureOfflineQueueFile();
@@ -278,6 +291,7 @@ void cloud_clear_offline(){
 }
 
 static bool parseData(String line, SensorData& data){
+    // Đổi một dòng đã lưu thành mẫu cảm biến, hỗ trợ cả định dạng cũ.
     int pump = 0;
     int water = 0;
     int count = sscanf(
@@ -300,6 +314,7 @@ static bool parseData(String line, SensorData& data){
 }
 
 static bool replaceQueueWithRemaining(File& source){
+    // Thay hàng đợi bằng phần chưa gửi, sử dụng tệp tạm và bản sao lưu.
     LittleFS.remove(TEMP_FILE);
     File temp = LittleFS.open(TEMP_FILE, "w");
     if(!temp){
@@ -342,6 +357,7 @@ static bool replaceQueueWithRemaining(File& source){
 }
 
 void cloud_sync(){
+    // Gửi dần dữ liệu ngoại tuyến và loại mẫu khỏi hàng đợi sau khi gửi thành công.
     if(!cloud_isConnected() || !cloud_has_pending())
         return;
     
@@ -379,6 +395,7 @@ void cloud_sync(){
 }
 
 void cloud_update(){
+    // Duy trì MQTT, nhận lệnh, công bố trạng thái và xử lý hàng đợi theo chu kỳ.
     updateMqttIdentity();
     if(!wifi_isConnected()) return;
     if(mqttDeviceId.isEmpty()) return;

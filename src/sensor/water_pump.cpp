@@ -6,6 +6,7 @@ static int floatStableLevel = HIGH;
 static unsigned long floatLastChangedAt = 0;
 
 void initWaterPump(){
+    // Chuẩn bị relay ở mức tắt, cấu hình chân phao và đọc trạng thái nước ban đầu.
     digitalWrite(RELAY_PIN, RELAY_OFF_LEVEL);
     pinMode(RELAY_PIN, OUTPUT);
     pinMode(FLOAT_PIN, INPUT_PULLUP);
@@ -23,6 +24,7 @@ void initWaterPump(){
 
 
 bool isWaterAvailable(){
+    // Đọc phao và chỉ công nhận thay đổi khi tín hiệu ổn định đủ thời gian chống rung.
     const int currentLevel = digitalRead(FLOAT_PIN);
 
     if(currentLevel != floatRawLevel){
@@ -46,6 +48,7 @@ bool isWaterAvailable(){
 }
 
 void turnOnPump(){
+    // Kiểm tra còn nước trước khi xuất mức bật ra chân relay.
     if(!isWaterAvailable()){
         turnOffPump();
         return;
@@ -56,10 +59,12 @@ void turnOnPump(){
 
 
 void turnOffPump(){
+    // Xuất mức tắt ra chân relay và ghi thông báo lên Serial.
     digitalWrite(RELAY_PIN, RELAY_OFF_LEVEL);
     Serial.println("Pump turned off!");
 }
 
 bool isPumpRunning(){
+    // Đọc mức điều khiển relay; không xác nhận bơm thực tế có quay hay nước có chảy.
     return digitalRead(RELAY_PIN) == RELAY_ON_LEVEL;
 }

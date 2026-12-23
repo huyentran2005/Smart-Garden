@@ -41,6 +41,7 @@ static unsigned long lastAttemptFinished = 0;
 static unsigned long connectedAt = 0;
 
 static bool validDeviceId(const String& id){
+    // Kiểm tra độ dài và các ký tự được phép trong mã thiết bị.
     if(id.isEmpty() || id.length() > 32) return false;
     for(size_t i = 0; i < id.length(); ++i){
         const char c = id[i];
@@ -51,13 +52,21 @@ static bool validDeviceId(const String& id){
 }
 
 const String& wifi_device_id(){
+    // Trả về mã thiết bị đang được sử dụng.
     return savedDeviceId;
 }
 
-const MqttSettings& wifi_mqtt_settings(){ return savedMqtt; }
-unsigned long wifi_configuration_revision(){ return configurationRevision; }
+const MqttSettings& wifi_mqtt_settings(){
+    // Trả về cấu hình kết nối MQTT hiện tại.
+    return savedMqtt;
+}
+unsigned long wifi_configuration_revision(){
+    // Trả về số phiên bản để nhận biết cấu hình kết nối đã thay đổi.
+    return configurationRevision;
+}
 
 static void startPortal(){
+    // Mở điểm phát Wi-Fi và DNS phục vụ trang thiết lập trên ESP32.
     if(portalActive) return;
     WiFi.mode(WIFI_AP_STA);
     const IPAddress setupIp(192, 168, 4, 1);
@@ -78,6 +87,7 @@ static void startPortal(){
 }
 
 static void beginConnection(const String& ssid, const String& password){
+    // Bắt đầu kết nối Wi-Fi và ghi mốc thời gian để kiểm tra quá hạn.
     WiFi.disconnect();
     WiFi.begin(ssid.c_str(), password.c_str());
     connecting = true;
@@ -86,6 +96,7 @@ static void beginConnection(const String& ssid, const String& password){
 }
 
 static MqttSettings initialMqtt(){
+    // Lấy cấu hình MQTT từ secrets.h nếu có, nếu không thì dùng cấu hình mặc định.
 #if defined(MQTT_SERVER) && defined(MQTT_PORT) && defined(MQTT_USERNAME) && defined(MQTT_PASSWORD)
     return {MQTT_SERVER, MQTT_PORT, MQTT_USERNAME, MQTT_PASSWORD};
 #else
@@ -94,6 +105,7 @@ static MqttSettings initialMqtt(){
 }
 
 static bool loadVersionedConfig(Preferences& preferences){
+    // Đọc và kiểm tra cấu hình Wi-Fi, mã thiết bị và MQTT từ NVS theo định dạng hiện tại.
     StaticJsonDocument<1024> configuration;
     if(deserializeJson(configuration, preferences.getString("config-v2", ""))) return false;
     const String deviceId = configuration["id"].as<String>();
@@ -112,6 +124,7 @@ static bool loadVersionedConfig(Preferences& preferences){
 }
 
 static bool storeCandidate(){
+    // Lưu bộ cấu hình Wi-Fi và MQTT đang thử vào NVS.
     StaticJsonDocument<1024> configuration;
     configuration["id"] = candidateDeviceId;
     configuration["ssid"] = candidateSsid;
@@ -130,6 +143,7 @@ static bool storeCandidate(){
 }
 
 void wifi_init(){
+    // Nạp cấu hình đã lưu, bắt đầu kết nối và khởi tạo máy chủ web thiết lập.
     WiFi.mode(WIFI_STA);
     WiFi.persistent(false);
     WiFi.setAutoReconnect(false);
@@ -168,15 +182,18 @@ void wifi_init(){
 }
 
 bool wifi_isConnected(){
+    // Kiểm tra đã kết nối Wi-Fi và không còn đang thử bộ cấu hình mới.
     return WiFi.status() == WL_CONNECTED && !pendingCredentials;
 }
 
 void wifi_open_setup(){
+    // Mở mạng thiết lập và giữ mạng này hoạt động bằng cách bật cờ tạm dừng.
     startPortal();
     if(portalActive) paused = true;
 }
 
 void wifi_disconnect(){
+    // Ngắt Wi-Fi, tạm dừng kết nối lại và mở mạng thiết lập.
     paused = true;
     connecting = false;
     WiFi.disconnect();
@@ -184,6 +201,7 @@ void wifi_disconnect(){
 }
 
 void wifi_reconnect(){
+    // Cho phép kết nối lại Wi-Fi bằng cấu hình đã lưu.
     paused = false;
     if(!wifi_isConnected() && !connecting && !savedSsid.isEmpty()){
         beginConnection(savedSsid, savedPassword);
@@ -191,6 +209,7 @@ void wifi_reconnect(){
 }
 
 static void finishSetup(bool stored, const String& error){
+    // Kết thúc lần thử và cập nhật cấu hình đang dùng nếu đã lưu thành công.
     if(stored){
         savedSsid = candidateSsid;
         savedPassword = candidatePassword;
@@ -211,6 +230,7 @@ static void finishSetup(bool stored, const String& error){
 }
 
 static void testCandidate(unsigned long now){
+    // Thử Wi-Fi và MQTT mới; chỉ lưu cấu hình sau khi kiểm tra kết nối thành công.
     const bool connected = WiFi.status() == WL_CONNECTED;
     if(now - attemptStarted >= CONNECT_TIMEOUT){
         finishSetup(false, connected
@@ -243,6 +263,7 @@ static void testCandidate(unsigned long now){
 }
 
 void wifi_update(){
+    // Xử lý trang thiết lập, nút BOOT, thử cấu hình và tự kết nối lại theo thời gian.
     setupServer.handleClient();
     if(portalActive) dns.processNextRequest();
     const unsigned long now = millis();
@@ -301,10 +322,12 @@ void wifi_update(){
 
 // Configuration is only accessible through the setup AP, not the home LAN.
 static bool isSetupClient(WebServer& server){
+    // Kiểm tra yêu cầu web có đi vào qua mạng Wi-Fi thiết lập của ESP32 hay không.
     return portalActive && server.client().localIP() == WiFi.softAPIP();
 }
 
 static String escapeHtml(String value){
+    // Mã hóa các ký tự đặc biệt trước khi chèn giá trị vào trang HTML.
     value.replace("&", "&amp;");
     value.replace("\"", "&quot;");
     value.replace("'", "&#39;");
@@ -314,6 +337,7 @@ static String escapeHtml(String value){
 }
 
 static void showPage(WebServer& server, int statusCode = 200){
+    // Tạo và gửi trang thiết lập với trạng thái kết nối và cấu hình đang lưu.
     if(!isSetupClient(server)){
         server.send(404, "text/plain", "Wi-Fi setup is not active on this interface.");
         return;
@@ -346,6 +370,7 @@ static void showPage(WebServer& server, int statusCode = 200){
 }
 
 static void registerSetupRoutes(WebServer& server){
+    // Đăng ký các đường dẫn web để hiển thị và tiếp nhận cấu hình mới.
     server.on("/", HTTP_GET, [&server](){ showPage(server); });
     server.on("/wifi", HTTP_GET, [&server](){ showPage(server); });
     server.on("/wifi/save", HTTP_POST, [&server](){

@@ -8,12 +8,14 @@ static_assert(POT_VOLUME_L > 0 && IRRIGATION_REFERENCE_POT_L > 0,
               "Pot volumes must be positive");
 
 static float clampFloat(float value, float low, float high){
+    // Giới hạn số thực trong khoảng từ cận dưới đến cận trên.
     if(value < low) return low;
     if(value > high) return high;
     return value;
 }
 
 float irrigation_temperature_factor(float temperature){
+    // Tính hệ số lượng nước theo nhiệt độ; dùng hệ số mặc định khi số đo là NaN.
     if(isnan(temperature)) return 1.0f;
     if(temperature < 15.0f) return 0.6f;
     if(temperature < 25.0f) return 1.0f;
@@ -23,6 +25,7 @@ float irrigation_temperature_factor(float temperature){
 }
 
 float irrigation_humidity_factor(float airHumidity){
+    // Tính hệ số lượng nước theo độ ẩm không khí.
     if(isnan(airHumidity)) return 1.0f;
     if(airHumidity < 50.0f) return 1.2f;
     if(airHumidity <= 80.0f) return 1.0f;
@@ -30,6 +33,7 @@ float irrigation_humidity_factor(float airHumidity){
 }
 
 float irrigation_light_factor(float light){
+    // Tính hệ số lượng nước theo ánh sáng, có xử lý số đo thiếu hoặc lỗi.
     if(isnan(light) || light < 0.0f) return 1.0f;
     if(light < 10000.0f) return 0.8f;
     if(light <= 40000.0f) return 1.0f;
@@ -37,6 +41,7 @@ float irrigation_light_factor(float light){
 }
 
 float irrigation_weather_factor(float temperature, float airHumidity, float light){
+    // Nhân các hệ số môi trường rồi giới hạn kết quả theo cấu hình.
     const float factor = irrigation_temperature_factor(temperature) *
                          irrigation_humidity_factor(airHumidity) *
                          irrigation_light_factor(light);
@@ -44,6 +49,7 @@ float irrigation_weather_factor(float temperature, float airHumidity, float ligh
 }
 
 static IrrigationDecision hold(IrrigationRule rule){
+    // Tạo quyết định không tưới và ghi lại luật dẫn đến quyết định này.
     IrrigationDecision decision;
     decision.water = false;
     decision.rule = rule;
@@ -54,6 +60,7 @@ static IrrigationDecision hold(IrrigationRule rule){
 
 static IrrigationDecision waterWith(IrrigationRule rule, float baseMl,
                                     const IrrigationInputs& in, float dailyRemainingMl){
+    // Tính lượng nước theo mức tưới, môi trường, thể tích chậu và hạn mức còn lại.
     const float factor = irrigation_weather_factor(in.temperature, in.airHumidity, in.light);
     const float potScale = POT_VOLUME_L / IRRIGATION_REFERENCE_POT_L;
     float volume = baseMl * potScale * factor;
@@ -68,6 +75,7 @@ static IrrigationDecision waterWith(IrrigationRule rule, float baseMl,
 }
 
 IrrigationDecision irrigation_evaluate(const IrrigationInputs& in){
+    // Xét các luật theo thứ tự ưu tiên để quyết định có tưới không và tưới bao nhiêu.
     // Safety rules first (R1-R3). R4 and R5 depend on session state and are
     // applied by the caller while a session runs.
     if(!in.waterAvailable) return hold(IrrigationRule::NoWater);
@@ -103,6 +111,7 @@ IrrigationDecision irrigation_evaluate(const IrrigationInputs& in){
 }
 
 float irrigation_next_pulse_ml(float targetMl, float deliveredMl, float usedTodayMl){
+    // Tính lượng nước xung tiếp theo theo mục tiêu còn lại và hạn mức ngày.
     float volume = IRRIGATION_PULSE_MAX_ML;
     const float remaining = targetMl - deliveredMl;
     const float dailyRemaining = IRRIGATION_DAILY_MAX_ML - usedTodayMl;
@@ -112,20 +121,24 @@ float irrigation_next_pulse_ml(float targetMl, float deliveredMl, float usedToda
 }
 
 unsigned long irrigation_pulse_duration_ms(float volumeMl){
+    // Đổi lượng nước cần tưới sang thời gian chạy bơm theo lưu lượng cấu hình.
     if(volumeMl <= 0.0f) return 0;
     return static_cast<unsigned long>(volumeMl * 1000.0f / PUMP_FLOW_ML_PER_SEC + 0.5f);
 }
 
 float irrigation_volume_ml(unsigned long runTimeMs){
+    // Ước tính lượng nước đã tưới từ thời gian chạy và lưu lượng cấu hình.
     return runTimeMs * PUMP_FLOW_ML_PER_SEC / 1000.0f;
 }
 
 bool irrigation_no_response(float deliveredMl, float soilAtStart, float soilNow){
+    // Phát hiện đã tưới đủ lượng kiểm tra nhưng độ ẩm tăng ít hơn ngưỡng yêu cầu.
     return deliveredMl >= IRRIGATION_NO_RESPONSE_ML &&
            soilNow - soilAtStart < IRRIGATION_NO_RESPONSE_DELTA;
 }
 
 const char* irrigation_rule_name(IrrigationRule rule){
+    // Đổi mã luật tưới sang chuỗi tên để nhận biết luật đã áp dụng.
     switch(rule){
         case IrrigationRule::NoWater: return "R1 water tank empty";
         case IrrigationRule::SoilSensorFault: return "R2 soil sensor fault";

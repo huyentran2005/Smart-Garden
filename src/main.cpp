@@ -15,6 +15,7 @@ static bool lightReady = false;
 static bool displayReady = false;
 
 void setup() {
+    // Khởi tạo cảm biến, bơm, OLED, Wi-Fi và MQTT một lần khi ESP32 khởi động.
     Serial.begin(115200);
 
     Wire.begin(OLED_SDA, OLED_SCL);
@@ -29,6 +30,7 @@ void setup() {
 }
 
 void loop() {
+    // Lặp xử lý bơm và kết nối; đến kỳ thì đọc, hiển thị và gửi hoặc lưu số đo.
     pump_control_update();
     wifi_update();
     cloud_update();
